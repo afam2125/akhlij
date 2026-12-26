@@ -1,0 +1,6 @@
+{
+  "name": "Salle de sport Akhlij - الجمعية الرياضية اخليج",
+  "description": "Offline-first gym membership, check-in, QR card, and payment management PWA for Salle de sport Akhlij (Douar Akhlij, Ourika 42450).",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

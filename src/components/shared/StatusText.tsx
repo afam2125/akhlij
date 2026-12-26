@@ -1,0 +1,126 @@
+import React from 'react';
+import type { AgeGroup, BadgeColor, MemberStatus } from '@/types/gym';
+import type { Translations } from '@/lib/i18n';
+import { BADGE_COLOR_STYLES } from '@/lib/business-logic';
+import { cn } from '@/lib/utils';
+
+interface StatusTextProps {
+  status: MemberStatus;
+  t: Translations;
+  pill?: boolean;
+  size?: 'sm' | 'md';
+  className?: string;
+}
+
+export const StatusText: React.FC<StatusTextProps> = ({
+  status,
+  t,
+  pill = false,
+  size = 'sm',
+  className,
+}) => {
+  const config: Record<MemberStatus, { text: string; pillBg: string; dot: string }> = {
+    active: {
+      text: 'text-[var(--accent-volt)]',
+      pillBg: 'bg-[var(--accent-volt-soft)] border-[var(--accent-volt-border)] text-[var(--accent-volt)]',
+      dot: 'bg-[var(--accent-volt)]',
+    },
+    expiring: {
+      text: 'text-[var(--accent-amber)]',
+      pillBg: 'bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]',
+      dot: 'bg-[var(--accent-amber)]',
+    },
+    expired: {
+      text: 'text-[var(--accent-rose)]',
+      pillBg: 'bg-[var(--accent-rose-soft)] border-[var(--accent-rose-border)] text-[var(--accent-rose)]',
+      dot: 'bg-[var(--accent-rose)]',
+    },
+    none: {
+      text: 'text-[var(--text-muted)]',
+      pillBg: 'bg-[var(--bg-surface-2)] border-[var(--border-strong)] text-[var(--text-muted)]',
+      dot: 'bg-[var(--text-muted)]',
+    },
+  };
+
+  const { text, pillBg, dot } = config[status];
+
+  if (pill) {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full border font-bold whitespace-nowrap',
+          size === 'md' ? 'px-3.5 py-1 text-sm' : 'px-2.5 py-0.5 text-xs',
+          pillBg,
+          className
+        )}
+      >
+        <span className={cn('h-2 w-2 rounded-full shrink-0', dot)} aria-hidden="true" />
+        <span>{t.status[status]}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 text-sm font-bold whitespace-nowrap',
+        text,
+        className
+      )}
+    >
+      <span className={cn('h-2 w-2 rounded-full shrink-0', dot)} aria-hidden="true" />
+      <span>{t.status[status]}</span>
+    </span>
+  );
+};
+
+interface SportBadgeProps {
+  label: string;
+  colorBadge?: BadgeColor;
+  className?: string;
+}
+
+export const SportBadge: React.FC<SportBadgeProps> = ({
+  label,
+  colorBadge = 'emerald',
+  className,
+}) => {
+  const style = BADGE_COLOR_STYLES[colorBadge] ?? BADGE_COLOR_STYLES.emerald;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap max-w-[200px]',
+        style.bg,
+        style.text,
+        style.border,
+        className
+      )}
+    >
+      <span className={cn('h-2 w-2 rounded-full shrink-0', style.dot)} aria-hidden="true" />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+};
+
+interface AgeBadgeProps {
+  ageGroup: AgeGroup;
+  t: Translations;
+  className?: string;
+}
+
+export const AgeBadge: React.FC<AgeBadgeProps> = ({ ageGroup, t, className }) => {
+  const isKids = ageGroup === 'kids';
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-bold whitespace-nowrap',
+        isKids
+          ? 'bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] border-[var(--accent-cyan-border)]'
+          : 'bg-[var(--bg-surface-2)] text-[var(--text-secondary)] border-[var(--border-strong)]',
+        className
+      )}
+    >
+      {t.ageGroups[ageGroup]}
+    </span>
+  );
+};

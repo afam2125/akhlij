@@ -1,0 +1,159 @@
+export type Language = 'ar' | 'fr';
+
+export type AgeGroup = 'adults' | 'kids';
+
+export type PlanDuration =
+  | 'day_pass'
+  | 'monthly'
+  | 'quarterly'
+  | 'semiannual'
+  | 'annual';
+
+export type PaymentMethod = 'cash' | 'transfer' | 'association_fee';
+
+export type ExpenseCategory =
+  | 'electricity'
+  | 'water'
+  | 'cleaning'
+  | 'equipment'
+  | 'other';
+
+export type MemberStatus = 'active' | 'expiring' | 'expired' | 'none';
+
+export type AppView =
+  | 'dashboard'
+  | 'members'
+  | 'checkin'
+  | 'payments'
+  | 'reports'
+  | 'settings';
+
+export type MemberFilterPreset = 'all' | 'active' | 'expiring' | 'expired' | 'attention';
+
+export type UserRole = 'gerant' | 'owner';
+
+export type AutoLockMinutes = 0 | 5 | 15 | 30;
+
+export interface LocalAuthConfig {
+  configured: boolean;
+  pilotSkipped: boolean;
+  saltHex: string;
+  gerantHashHex: string;
+  ownerHashHex: string;
+  recoveryHashHex: string;
+  autoLockMinutes: AutoLockMinutes;
+  updatedAt: string;
+}
+
+export type BadgeColor =
+  | 'emerald'
+  | 'teal'
+  | 'indigo'
+  | 'violet'
+  | 'amber'
+  | 'rose'
+  | 'sky';
+
+export interface SportPlan {
+  id?: number;
+  nameAr: string;
+  nameFr: string;
+  category: AgeGroup;
+  monthlyPriceMAD: number;
+  quarterlyPriceMAD: number;
+  semiannualPriceMAD: number;
+  annualPriceMAD: number;
+  dayPassPriceMAD: number;
+  colorBadge: BadgeColor;
+  isActive: boolean;
+}
+
+export interface Member {
+  id?: number;
+  memberCode: string; // e.g., AKH-001
+  fullName: string;
+  phone: string;
+  ageGroup: AgeGroup;
+  sportPlanId: number;
+  photoBase64?: string;
+  cinOrGuardianNote?: string; // CIN for adults / Guardian name & phone for kids
+  status: MemberStatus; // synced snapshot; UI always computes live status from latest payment
+  createdAt: string; // ISO string
+}
+
+export interface Payment {
+  id?: number;
+  memberId: number;
+  sportPlanId: number;
+  planDuration: PlanDuration;
+  amountMAD: number;
+  paymentMethod: PaymentMethod;
+  startDate: string; // YYYY-MM-DD (local)
+  endDate: string; // YYYY-MM-DD (local)
+  paidAt: string; // ISO string
+  notes?: string;
+}
+
+export interface CheckIn {
+  id?: number;
+  memberId: number;
+  memberCode: string;
+  fullName: string;
+  sportName: string;
+  ageGroup: AgeGroup;
+  checkedInAt: string; // ISO string
+  wasExpired: boolean;
+}
+
+export interface Expense {
+  id?: number;
+  date: string; // YYYY-MM-DD (local)
+  category: ExpenseCategory;
+  amountMAD: number;
+  note?: string;
+  spentAt: string; // ISO string
+}
+
+export interface CashCloseout {
+  id?: number;
+  date: string; // YYYY-MM-DD (local)
+  openingFloatMAD: number;
+  cashPaymentsMAD: number;
+  expensesMAD: number;
+  expectedCashMAD: number;
+  realCashMAD: number;
+  varianceMAD: number;
+  note?: string;
+  closedAt: string; // ISO string
+}
+
+export interface SettingEntry {
+  key: string;
+  value: unknown;
+}
+
+export interface MemberWithSummary extends Member {
+  id: number;
+  computedStatus: MemberStatus;
+  daysRemaining: number | null;
+  latestPayment: Payment | null;
+  sportPlan: SportPlan | null;
+  totalPaymentsMAD: number;
+  checkInCount: number;
+  lastCheckInAt: string | null;
+}
+
+export interface BackupPayload {
+  app: 'salle-de-sport-akhlij';
+  version: 3;
+  exportedAt: string;
+  data: {
+    sportsPlans: SportPlan[];
+    members: Member[];
+    payments: Payment[];
+    checkins: CheckIn[];
+    expenses: Expense[];
+    cashCloseouts: CashCloseout[];
+    openingFloatMAD?: number;
+  };
+}
