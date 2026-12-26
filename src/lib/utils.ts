@@ -42,23 +42,40 @@ export async function compressImageToBase64(file: File, maxSize = 256, quality =
 
 /**
  * Escape a CSV cell value safely (RFC 4180 + neutralizes spreadsheet formula injection).
+ * Genuine finite numbers remain unquoted numeric tokens so Excel treats them as numbers.
+ * When using semicolon delimiter (French/Moroccan Excel locale), fractional numbers use comma decimals.
  */
-export function escapeCsvCell(value: string | number | boolean | null | undefined): string {
+export function escapeCsvCell(
+  value: string | number | boolean | null | undefined,
+  delimiter = ';'
+): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    if (Number.isInteger(value)) return String(value);
+    const fixed = value.toFixed(2);
+    return delimiter === ';' ? fixed.replace('.', ',') : fixed;
+  }
   const raw = value === null || value === undefined ? '' : String(value);
   const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\n\r]/.test(safe)) {
+  if (safe.includes(delimiter) || /["\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
 }
 
 /**
- * Trigger a browser download for a UTF-8 CSV file with BOM so Excel renders Arabic cleanly.
+ * Trigger a browser download for a UTF-8 CSV file with BOM and semicolon delimiter
+ * so Microsoft Excel (French/Moroccan Windows 11 locale) splits columns and displays
+ * French accents (Réel, Écart) and Arabic text cleanly.
  */
-export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): void {
+export function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | boolean | null | undefined>>,
+  delimiter = ';'
+): void {
   const lines = [
-    headers.map(escapeCsvCell).join(','),
-    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+    headers.map((h) => escapeCsvCell(h, delimiter)).join(delimiter),
+    ...rows.map((row) => row.map((cell) => escapeCsvCell(cell, delimiter)).join(delimiter)),
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
     type: 'text/csv;charset=utf-8;',
@@ -76,7 +93,7 @@ export function downloadJson(filename: string, data: unknown): void {
   triggerBlobDownload(blob, filename);
 }
 
-function triggerBlobDownload(blob: Blob, filename: string): void {
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

@@ -35,7 +35,8 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "vite": "^8.3.0",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

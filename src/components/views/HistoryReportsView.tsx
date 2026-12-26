@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Database,
   Download,
+  FileSpreadsheet,
   Receipt,
   Scale,
   Search,
@@ -414,10 +415,75 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     }
   };
 
-  // Export CSV (UTF-8 BOM so Excel displays Arabic cleanly) for the currently filtered period & active tab
-  const handleExportCsv = () => {
+  const hasAnyPeriodData =
+    periodPayments.length > 0 ||
+    periodExpenses.length > 0 ||
+    periodCloseouts.length > 0 ||
+    periodCheckins.length > 0;
+
+  // Export formatted 3-sheet Excel workbook (.xlsx) for the selected period
+  const handleExportExcel = async () => {
+    if (!hasAnyPeriodData) {
+      toast.warning(t.reports.emptyExportAll, {
+        description: t.reports.emptyExportHint,
+      });
+      return;
+    }
+
+    const { downloadFormattedExcelReport } = await import('@/lib/excel-export');
+    downloadFormattedExcelReport({
+      startDate: safeStart,
+      endDate: safeEnd,
+      lang,
+      totalRevenue,
+      totalExpenses,
+      netCash,
+      cumulativeVariance,
+      paymentsCount: periodPayments.length,
+      expensesCount: periodExpenses.length,
+      checkinsCount: periodCheckins.length,
+      closeouts: sortedCloseouts,
+      ledgerRows: unifiedLedger.map((r) => ({
+        timestamp: r.timestamp,
+        kind: r.kind,
+        description: r.description,
+        categoryLabel: r.categoryLabel,
+        detailLabel: r.sublabel,
+        amountMAD: Number(r.amountMAD || 0),
+        notes: r.kind === 'in' ? (r.payment.notes ?? '') : (r.expense.note ?? ''),
+      })),
+    });
+    toast.success(t.reports.excelExportedToast);
+  };
+
+  // Export semicolon-delimited UTF-8 BOM CSV for a specific report tab (Excel FR/MA ready)
+  const exportCsvForTab = (tab: ReportTab) => {
     const rangeTag = `${safeStart}_${safeEnd}`;
-    if (activeTab === 'closeouts') {
+
+    if (tab === 'closeouts') {
+      if (sortedCloseouts.length === 0) {
+        const hasLedger = unifiedLedger.length > 0;
+        toast.warning(t.reports.emptyExportCloseouts, {
+          description: t.reports.emptyExportHint,
+          duration: 7000,
+          action: hasLedger
+            ? {
+                label: t.reports.switchExportLedgerBtn,
+                onClick: () => {
+                  setActiveTab('ledger');
+                  exportCsvForTab('ledger');
+                },
+              }
+            : hasAnyPeriodData
+              ? {
+                  label: t.reports.switchExportExcelBtn,
+                  onClick: () => handleExportExcel(),
+                }
+              : undefined,
+        });
+        return;
+      }
+
       const headers = [
         t.reports.colDate,
         t.reports.colOpeningFloat,
@@ -428,14 +494,28 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       ];
       const rows = sortedCloseouts.map((c) => [
         formatDateTime(c.closedAt, lang),
-        c.openingFloatMAD,
-        c.expectedCashMAD,
-        c.realCashMAD,
+        Number(c.openingFloatMAD || 0),
+        Number(c.expectedCashMAD || 0),
+        Number(c.realCashMAD || 0),
         Number(c.realCashMAD || 0) - Number(c.expectedCashMAD || 0),
         c.note ?? '',
       ]);
       downloadCsv(`akhlij-closeouts-${rangeTag}.csv`, headers, rows);
-    } else if (activeTab === 'ledger') {
+    } else if (tab === 'ledger') {
+      if (unifiedLedger.length === 0) {
+        toast.warning(t.reports.emptyExportLedger, {
+          description: t.reports.emptyExportHint,
+          duration: 7000,
+          action: hasAnyPeriodData
+            ? {
+                label: t.reports.switchExportExcelBtn,
+                onClick: () => handleExportExcel(),
+              }
+            : undefined,
+        });
+        return;
+      }
+
       const headers = [
         t.reports.colDate,
         t.reports.colType,
@@ -449,11 +529,34 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         r.kind === 'in' ? t.reports.typeIn : t.reports.typeOut,
         r.description,
         r.categoryLabel,
-        r.kind === 'in' ? r.amountMAD : -r.amountMAD,
+        r.kind === 'in' ? Number(r.amountMAD || 0) : -Number(r.amountMAD || 0),
         r.kind === 'in' ? (r.payment.notes ?? r.sublabel) : (r.expense.note ?? ''),
       ]);
       downloadCsv(`akhlij-ledger-${rangeTag}.csv`, headers, rows);
     } else {
+      if (filteredCheckins.length === 0) {
+        const hasLedger = unifiedLedger.length > 0;
+        toast.warning(t.reports.emptyExportCheckins, {
+          description: t.reports.emptyExportHint,
+          duration: 7000,
+          action: hasLedger
+            ? {
+                label: t.reports.switchExportLedgerBtn,
+                onClick: () => {
+                  setActiveTab('ledger');
+                  exportCsvForTab('ledger');
+                },
+              }
+            : hasAnyPeriodData
+              ? {
+                  label: t.reports.switchExportExcelBtn,
+                  onClick: () => handleExportExcel(),
+                }
+              : undefined,
+        });
+        return;
+      }
+
       const headers = [
         t.reports.colDate,
         t.common.memberCode,
@@ -474,6 +577,8 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     }
     toast.success(t.reports.csvExportedToast);
   };
+
+  const handleExportCsv = () => exportCsvForTab(activeTab);
 
   const handleExportJsonBackup = async () => {
     const payload = await createFullBackupPayload();
@@ -542,13 +647,18 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             </span>
 
             <Button variant="outline" size="sm" onClick={handleExportJsonBackup} className="min-h-[42px] h-10.5 rounded-xl">
-              <Database className="h-4 w-4 text-[var(--accent-volt)]" />
+              <Database className="h-4 w-4 text-[var(--accent-cyan)]" />
               <span>{t.reports.exportJsonBtn}</span>
             </Button>
 
-            <Button size="sm" onClick={handleExportCsv} className="min-h-[42px] h-10.5 rounded-xl">
+            <Button variant="outline" size="sm" onClick={handleExportCsv} className="min-h-[42px] h-10.5 rounded-xl">
               <Download className="h-4 w-4" />
               <span>{t.reports.exportCsvBtn}</span>
+            </Button>
+
+            <Button size="sm" onClick={handleExportExcel} className="min-h-[42px] h-10.5 rounded-xl">
+              <FileSpreadsheet className="h-4 w-4" />
+              <span>{t.reports.exportExcelBtn}</span>
             </Button>
           </div>
         </div>
@@ -846,11 +956,32 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         {activeTab === 'closeouts' && (
           <Card className="overflow-hidden">
             {sortedCloseouts.length === 0 ? (
-              <div className="py-14 px-6 text-center space-y-2">
+              <div className="py-14 px-6 text-center space-y-3">
                 <Scale className="h-9 w-9 text-[var(--text-muted)] opacity-40 mx-auto" />
                 <p className="text-base font-bold text-[var(--text-secondary)]">
                   {t.reports.emptyCloseouts}
                 </p>
+                {hasAnyPeriodData && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {unifiedLedger.length > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setActiveTab('ledger');
+                          exportCsvForTab('ledger');
+                        }}
+                      >
+                        <Download className="h-4 w-4" />
+                        <span>{t.reports.switchExportLedgerBtn}</span>
+                      </Button>
+                    )}
+                    <Button size="sm" onClick={handleExportExcel}>
+                      <FileSpreadsheet className="h-4 w-4" />
+                      <span>{t.reports.switchExportExcelBtn}</span>
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">

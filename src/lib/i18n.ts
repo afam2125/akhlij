@@ -353,9 +353,18 @@ export interface Translations {
     totalVisits: string;
     searchCheckinsPlaceholder: string;
     exportCsvBtn: string;
+    exportExcelBtn: string;
     exportJsonBtn: string;
     csvExportedToast: string;
+    excelExportedToast: string;
     jsonExportedToast: string;
+    emptyExportCloseouts: string;
+    emptyExportLedger: string;
+    emptyExportCheckins: string;
+    emptyExportAll: string;
+    emptyExportHint: string;
+    switchExportLedgerBtn: string;
+    switchExportExcelBtn: string;
     recordsCount: string;
     periodLabel: string;
   };
@@ -819,10 +828,19 @@ export const translations: Record<Language, Translations> = {
       emptyCheckins: 'لا يوجد سجل حضور خلال هذه الفترة.',
       totalVisits: 'إجمالي الزيارات',
       searchCheckinsPlaceholder: 'بحث بالاسم، الرمز، أو الرياضة...',
-      exportCsvBtn: 'تصدير CSV',
+      exportCsvBtn: 'CSV (;)',
+      exportExcelBtn: 'تقرير Excel (.xlsx)',
       exportJsonBtn: 'نسخة JSON',
-      csvExportedToast: 'تم تصدير تقرير CSV للفترة المحددة (متوافق مع Excel)',
+      csvExportedToast: 'تم تصدير ملف CSV (فاصل ; متوافق مع Excel الفرنسي/المغربي)',
+      excelExportedToast: 'تم تحميل تقرير Excel المنسق (3 صفحات)',
       jsonExportedToast: 'تم تحميل النسخة الاحتياطية الكاملة بنجاح',
+      emptyExportCloseouts: 'لا توجد إغلاقات صندوق خلال هذه الفترة',
+      emptyExportLedger: 'لا توجد مداخيل أو مصاريف خلال هذه الفترة',
+      emptyExportCheckins: 'لا يوجد سجل حضور خلال هذه الفترة',
+      emptyExportAll: 'لا توجد أي بيانات للتصدير خلال هذه الفترة',
+      emptyExportHint: 'غيّر الفترة الزمنية أو صدّر البيانات المتاحة.',
+      switchExportLedgerBtn: 'تصدير المداخيل والمصاريف',
+      switchExportExcelBtn: 'تصدير ملخص الفترة (.xlsx)',
       recordsCount: '{n} سجل',
       periodLabel: 'الفترة المحددة',
     },
@@ -1284,10 +1302,19 @@ export const translations: Record<Language, Translations> = {
       emptyCheckins: 'Aucun pointage sur cette période.',
       totalVisits: 'Total des visites',
       searchCheckinsPlaceholder: 'Filtrer par nom, code ou sport...',
-      exportCsvBtn: 'Exporter CSV',
+      exportCsvBtn: 'CSV (;)',
+      exportExcelBtn: 'Rapport Excel (.xlsx)',
       exportJsonBtn: 'Sauvegarde JSON',
-      csvExportedToast: 'Rapport CSV exporté pour la période (Excel UTF-8)',
+      csvExportedToast: 'Fichier CSV exporté (séparateur ; compatible Excel FR/MA)',
+      excelExportedToast: 'Rapport Excel formaté téléchargé (3 feuilles)',
       jsonExportedToast: 'Sauvegarde JSON complète téléchargée',
+      emptyExportCloseouts: 'Aucune clôture de caisse pour cette période',
+      emptyExportLedger: 'Aucun paiement ni dépense pour cette période',
+      emptyExportCheckins: 'Aucun pointage trouvé pour cette période',
+      emptyExportAll: 'Aucune donnée à exporter pour cette période',
+      emptyExportHint: 'Modifiez la période ou exportez les données disponibles.',
+      switchExportLedgerBtn: 'Exporter Paiements & Dépenses',
+      switchExportExcelBtn: 'Exporter le résumé (.xlsx)',
       recordsCount: '{n} lignes',
       periodLabel: 'Période sélectionnée',
     },
