@@ -45,6 +45,52 @@ export interface LocalAuthConfig {
   updatedAt: string;
 }
 
+export type CloudSyncStatus = 'synced' | 'pending' | 'offline' | 'syncing';
+
+export interface CloudSyncMeta {
+  gymId: string;
+  gymRegistered: boolean;
+  lastSyncedAt: string | null;
+  lastSyncedCloseouts: number;
+  lastSyncedTransactions: number;
+  lastError: string | null;
+}
+
+export interface CloudCloseoutRecord {
+  id: string;
+  date: string;
+  openingFloatMAD: number;
+  cashPaymentsMAD: number;
+  expensesMAD: number;
+  expectedCashMAD: number;
+  realCashMAD: number;
+  varianceMAD: number;
+  note?: string;
+  closedAt: string;
+}
+
+export interface CloudTransactionRecord {
+  id: string;
+  type: 'payment' | 'expense';
+  date: string;
+  amountMAD: number;
+  category: string;
+  description: string;
+  paymentMethod?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface CloudSyncSnapshot {
+  gymId: string;
+  gymName?: string;
+  from: string;
+  to: string;
+  fetchedAt: string;
+  closeouts: CloudCloseoutRecord[];
+  transactions: CloudTransactionRecord[];
+}
+
 export type BadgeColor =
   | 'emerald'
   | 'teal'

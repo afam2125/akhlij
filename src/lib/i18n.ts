@@ -456,6 +456,40 @@ export interface Translations {
     enableLockBtn: string;
     dataSafeNote: string;
   };
+  cloudSync: {
+    statusSynced: string;
+    statusPending: string;
+    statusOffline: string;
+    statusSyncing: string;
+    syncNowBtn: string;
+    refreshCloudBtn: string;
+    syncedToast: string;
+    cloudRefreshedToast: string;
+    pendingCountHint: string;
+    neverSynced: string;
+    lastSyncedAt: string;
+    cardTitle: string;
+    cardSubtitle: string;
+    gymIdLabel: string;
+    recordsSummary: string;
+    sourceLocal: string;
+    sourceCloud: string;
+    cloudBannerTitle: string;
+    cloudBannerSubtitle: string;
+    cloudEmptyHint: string;
+    pinDialogPushTitle: string;
+    pinDialogPushDesc: string;
+    pinDialogFirstRegHint: string;
+    pinDialogPullTitle: string;
+    pinDialogPullDesc: string;
+    ownerPinLabel: string;
+    gerantPinLabel: string;
+    currentPinLabel: string;
+    firstRegToggle: string;
+    confirmSyncBtn: string;
+    confirmRefreshBtn: string;
+    pinMemoryNote: string;
+  };
 }
 
 export const translations: Record<Language, Translations> = {
@@ -932,6 +966,40 @@ export const translations: Record<Language, Translations> = {
       enableLockBtn: 'تفعيل رموز الدخول الآن',
       dataSafeNote: 'تُخزن الرموز مشفرة بـ SHA-256 مع ملح عشوائي (Salt) داخل هذا الجهاز فقط.',
     },
+    cloudSync: {
+      statusSynced: 'متزامن',
+      statusPending: 'بانتظار المزامنة',
+      statusOffline: 'بدون إنترنت',
+      statusSyncing: 'جاري المزامنة...',
+      syncNowBtn: 'مزامنة الآن',
+      refreshCloudBtn: 'تحديث من السحابة',
+      syncedToast: 'تمت مزامنة السجلات مع السحابة بنجاح',
+      cloudRefreshedToast: 'تم تحديث الأرقام الحية من السحابة',
+      pendingCountHint: '{n} سجل بانتظار الرفع',
+      neverSynced: 'لم تتم المزامنة بعد',
+      lastSyncedAt: 'آخر مزامنة: {time}',
+      cardTitle: 'المزامنة السحابية (Cloudflare D1)',
+      cardSubtitle: 'تبقى قاعدة البيانات المحلية (Dexie) هي الأساس للعمل السريع بدون إنترنت، وترفع المداخيل وإغلاقات الصندوق للسحابة عند الضغط على مزامنة.',
+      gymIdLabel: 'معرّف القاعة',
+      recordsSummary: '{c} إغلاق · {t} عملية مالية',
+      sourceLocal: 'محلي (PC المكتب)',
+      sourceCloud: 'السحابة (مباشر للهاتف)',
+      cloudBannerTitle: 'عرض بيانات السحابة المباشرة',
+      cloudBannerSubtitle: 'آخر تحديث من السحابة: {time} · للقراءة فقط',
+      cloudEmptyHint: 'اضغط على "تحديث من السحابة" لجلب إغلاقات الصندوق والمداخيل المسجلة عن بُعد.',
+      pinDialogPushTitle: 'مزامنة السحابة الآن',
+      pinDialogPushDesc: 'أدخل رمز PIN للتحقق قبل رفع إغلاقات الصندوق والمداخيل إلى D1.',
+      pinDialogFirstRegHint: 'في أول مزامنة: أدخل رمز المالك ورمز المسيّر لتسجيلهما مشفرين تلقائياً في السحابة.',
+      pinDialogPullTitle: 'تحديث أرقام السحابة (المالك)',
+      pinDialogPullDesc: 'أدخل رمز المالك (Owner PIN) لعرض إغلاقات الصندوق والعمليات المالية من هاتفك.',
+      ownerPinLabel: 'رمز المالك (Owner PIN)',
+      gerantPinLabel: 'رمز المسيّر (Gérant PIN)',
+      currentPinLabel: 'رمز الدخول (PIN)',
+      firstRegToggle: 'أول تسجيل للقاعة في السحابة (إرسال رمزي المالك والمسيّر)',
+      confirmSyncBtn: 'رفع ومزامنة الآن',
+      confirmRefreshBtn: 'جلب البيانات الحية',
+      pinMemoryNote: 'يُحتفظ بالرمز في ذاكرة الجلسة المؤقتة فقط ولا يُخزّن أبداً كنص واضح.',
+    },
   },
   fr: {
     brandName: 'Salle de sport Akhlij',
@@ -1405,6 +1473,40 @@ export const translations: Record<Language, Translations> = {
       managePinsBtn: 'Gérer les PIN',
       enableLockBtn: 'Activer les codes PIN',
       dataSafeNote: 'Codes hachés en SHA-256 avec sel aléatoire local, jamais stockés en clair.',
+    },
+    cloudSync: {
+      statusSynced: 'Synced',
+      statusPending: 'Pending',
+      statusOffline: 'Offline',
+      statusSyncing: 'Sync...',
+      syncNowBtn: 'Sync Now',
+      refreshCloudBtn: 'Refresh from Cloud',
+      syncedToast: 'Données synchronisées avec le cloud D1',
+      cloudRefreshedToast: 'Données live récupérées depuis le cloud',
+      pendingCountHint: '{n} élément(s) en attente',
+      neverSynced: 'Jamais synchronisé',
+      lastSyncedAt: 'Dernière sync : {time}',
+      cardTitle: 'Synchronisation Cloud (Cloudflare D1)',
+      cardSubtitle: 'Dexie.js reste la base locale principale hors ligne. Synchronisez vers /api/sync pour permettre au propriétaire de suivre les chiffres depuis son téléphone.',
+      gymIdLabel: 'ID Salle',
+      recordsSummary: '{c} clôture(s) · {t} transaction(s)',
+      sourceLocal: 'Local (PC Accueil)',
+      sourceCloud: 'Cloud (Live Mobile)',
+      cloudBannerTitle: 'Vue Cloud en direct (D1)',
+      cloudBannerSubtitle: 'Récupéré à : {time} · Lecture seule',
+      cloudEmptyHint: 'Appuyez sur « Refresh from Cloud » pour charger les clôtures et transactions depuis D1.',
+      pinDialogPushTitle: 'Synchroniser vers le Cloud',
+      pinDialogPushDesc: 'Saisissez votre code PIN pour envoyer les clôtures et paiements/dépenses vers /api/sync.',
+      pinDialogFirstRegHint: 'Première sync : renseignez le PIN Owner et le PIN Gérant pour enregistrer leurs empreintes dans D1.',
+      pinDialogPullTitle: 'Actualiser depuis le Cloud (Owner)',
+      pinDialogPullDesc: 'Saisissez le code Owner PIN pour consulter les chiffres live de la salle sur votre mobile.',
+      ownerPinLabel: 'PIN Owner',
+      gerantPinLabel: 'PIN Gérant',
+      currentPinLabel: 'Code PIN actif',
+      firstRegToggle: 'Première inscription de la salle dans D1 (envoyer Owner + Gérant PIN)',
+      confirmSyncBtn: 'Synchroniser maintenant',
+      confirmRefreshBtn: 'Charger depuis le cloud',
+      pinMemoryNote: 'Le PIN reste uniquement en mémoire vive de session, jamais stocké en clair.',
     },
   },
 };

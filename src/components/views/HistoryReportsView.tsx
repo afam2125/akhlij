@@ -7,6 +7,8 @@ import {
   BarChart3,
   Calendar,
   CheckCircle2,
+  Cloud,
+  CloudDownload,
   Database,
   Download,
   FileSpreadsheet,
@@ -32,6 +34,7 @@ import { toast } from 'sonner';
 import type {
   CashCloseout,
   CheckIn,
+  CloudSyncSnapshot,
   Expense,
   Language,
   MemberWithSummary,
@@ -57,6 +60,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
+import { CloudReportPanel } from '@/components/reports/CloudReportPanel';
 
 type DatePreset =
   | 'today'
@@ -74,6 +78,9 @@ interface HistoryReportsViewProps {
   lang: Language;
   t: Translations;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
+  cloudSnapshot?: CloudSyncSnapshot | null;
+  cloudLoading?: boolean;
+  onRefreshFromCloud?: (fromDate: string, toDate: string) => void;
 }
 
 function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
@@ -117,6 +124,9 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   lang,
   t,
   onPrintReceipt,
+  cloudSnapshot = null,
+  cloudLoading = false,
+  onRefreshFromCloud,
 }) => {
   const initialRange = getPresetRange('thisMonth');
   const [preset, setPreset] = useState<DatePreset>('thisMonth');
@@ -124,6 +134,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   const [endDate, setEndDate] = useState<string>(initialRange.end);
   const [activeTab, setActiveTab] = useState<ReportTab>('closeouts');
   const [checkinQuery, setCheckinQuery] = useState('');
+  const [viewSource, setViewSource] = useState<'local' | 'cloud'>('local');
 
   // Keep valid chronological range
   const safeStart = startDate <= endDate ? startDate : endDate;
@@ -663,6 +674,53 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </div>
         </div>
 
+        {/* Owner Data Source Toggle (Local PC vs Cloud D1 Mobile View) */}
+        {onRefreshFromCloud && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[var(--border-line)]">
+            <div className="inline-flex items-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewSource('local')}
+                className={cn(
+                  'rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
+                  viewSource === 'local'
+                    ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                {t.cloudSync.sourceLocal}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewSource('cloud')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
+                  viewSource === 'cloud'
+                    ? 'bg-[var(--accent-cyan)] text-[#090D14]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                )}
+              >
+                <Cloud className="h-3.5 w-3.5" />
+                <span>{t.cloudSync.sourceCloud}</span>
+              </button>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={cloudLoading}
+              onClick={() => {
+                setViewSource('cloud');
+                onRefreshFromCloud(safeStart, safeEnd);
+              }}
+              className="min-h-[38px] rounded-xl border-[var(--accent-cyan-border)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan-soft)]"
+            >
+              <CloudDownload className={cn('h-4 w-4', cloudLoading && 'animate-pulse')} />
+              <span>{cloudLoading ? t.cloudSync.statusSyncing : t.cloudSync.refreshCloudBtn}</span>
+            </Button>
+          </div>
+        )}
+
         {/* Custom Range Date Inputs */}
         {preset === 'custom' && (
           <motion.div
@@ -702,6 +760,18 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         )}
       </Card>
 
+      {viewSource === 'cloud' && onRefreshFromCloud ? (
+        <CloudReportPanel
+          snapshot={cloudSnapshot}
+          loading={cloudLoading}
+          fromDate={safeStart}
+          toDate={safeEnd}
+          lang={lang}
+          t={t}
+          onRefresh={() => onRefreshFromCloud(safeStart, safeEnd)}
+        />
+      ) : (
+        <>
       {/* KPI Bento Row (4 Clean Cards) */}
       <motion.div
         initial={{ opacity: 0, y: 6 }}
@@ -1256,6 +1326,8 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </Card>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 };

@@ -25,6 +25,7 @@ export const SETTING_KEYS = {
   LANGUAGE: 'language',
   OPENING_FLOAT: 'openingFloatMAD',
   LOCAL_AUTH: 'localAuthConfigV1',
+  CLOUD_SYNC_META: 'cloudSyncMetaV1',
 } as const;
 
 export const DEFAULT_SPORTS_PLANS: Array<Omit<SportPlan, 'id'>> = [

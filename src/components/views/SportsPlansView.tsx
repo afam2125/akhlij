@@ -7,7 +7,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AgeGroup, BadgeColor, Language, LocalAuthConfig, SportPlan } from '@/types/gym';
+import type {
+  AgeGroup,
+  BadgeColor,
+  CloudSyncMeta,
+  CloudSyncStatus,
+  Language,
+  LocalAuthConfig,
+  SportPlan,
+} from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import {
   BADGE_COLORS,
@@ -32,6 +40,7 @@ import {
 } from '@/components/ui/dialog';
 import { AgeBadge } from '@/components/shared/StatusText';
 import { PinSecurityCard } from '@/components/settings/PinSecurityCard';
+import { CloudSyncSettingsCard } from '@/components/shared/CloudSyncBadge';
 
 interface SportsPlansViewProps {
   sportsPlans: SportPlan[];
@@ -41,6 +50,12 @@ interface SportsPlansViewProps {
   onAuthConfigChange?: (config: LocalAuthConfig) => void;
   onOpenPinSetup?: () => void;
   onLockNow?: () => void;
+  cloudSyncMeta?: CloudSyncMeta;
+  cloudSyncStatus?: CloudSyncStatus;
+  cloudPendingCount?: number;
+  cloudCloseoutsCount?: number;
+  cloudTransactionsCount?: number;
+  onSyncNow?: () => void;
 }
 
 const TOP_BORDER_BY_COLOR: Record<BadgeColor, string> = {
@@ -74,6 +89,12 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
   onAuthConfigChange,
   onOpenPinSetup,
   onLockNow,
+  cloudSyncMeta,
+  cloudSyncStatus = 'offline',
+  cloudPendingCount = 0,
+  cloudCloseoutsCount = 0,
+  cloudTransactionsCount = 0,
+  onSyncNow,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SportPlan | null>(null);
@@ -185,6 +206,20 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
           onConfigChange={onAuthConfigChange}
           onOpenPinSetup={onOpenPinSetup}
           onLockNow={onLockNow}
+        />
+      )}
+
+      {/* Cloudflare D1 Cloud Sync Card */}
+      {cloudSyncMeta && onSyncNow && (
+        <CloudSyncSettingsCard
+          meta={cloudSyncMeta}
+          status={cloudSyncStatus}
+          pendingCount={cloudPendingCount}
+          closeoutsCount={cloudCloseoutsCount}
+          transactionsCount={cloudTransactionsCount}
+          lang={lang}
+          t={t}
+          onSyncNow={onSyncNow}
         />
       )}
 

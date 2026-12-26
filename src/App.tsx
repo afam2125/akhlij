@@ -25,6 +25,9 @@ import {
 } from 'lucide-react';
 import type {
   AppView,
+  CloudSyncMeta,
+  CloudSyncSnapshot,
+  CloudSyncStatus,
   Language,
   LocalAuthConfig,
   Member,
@@ -51,6 +54,13 @@ import {
   saveLanguage,
 } from '@/lib/db';
 import { getLocalAuthConfig } from '@/lib/auth';
+import {
+  CLOUD_GYM_ID,
+  computePendingSyncCount,
+  fetchCloudSnapshot,
+  getCloudSyncMeta,
+  pushSyncToCloud,
+} from '@/lib/cloud-sync';
 import { useAutoLock } from '@/hooks/useAutoLock';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTheme } from '@/hooks/useTheme';
@@ -82,7 +92,9 @@ import { CashCloseoutDrawer } from '@/components/modals/CashCloseoutDrawer';
 import { ReceiptModal } from '@/components/modals/ReceiptModal';
 import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
-import { AuthLockScreen } from '@/components/auth/AuthLockScreen';
+import { CloudSyncBadge } from '@/components/shared/CloudSyncBadge';
+import { CloudSyncPinDialog, type SyncPinSubmitValues } from '@/components/modals/CloudSyncPinDialog';
+import { AuthLockScreen, type SessionPins } from '@/components/auth/AuthLockScreen';
 import { cn } from '@/lib/utils';
 
 export default function App() {
@@ -98,6 +110,25 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState<LocalAuthConfig | null>(null);
   const [sessionRole, setSessionRole] = useState<UserRole | null>(null);
   const [showPinSetup, setShowPinSetup] = useState(false);
+  // Plain-text PINs strictly in memory for /api/sync requests; cleared immediately on lock
+  const [sessionPins, setSessionPins] = useState<SessionPins | null>(null);
+  const [cloudSyncMeta, setCloudSyncMeta] = useState<CloudSyncMeta>({
+    gymId: CLOUD_GYM_ID,
+    gymRegistered: false,
+    lastSyncedAt: null,
+    lastSyncedCloseouts: 0,
+    lastSyncedTransactions: 0,
+    lastError: null,
+  });
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudSnapshot, setCloudSnapshot] = useState<CloudSyncSnapshot | null>(null);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [pinDialogState, setPinDialogState] = useState<{
+    open: boolean;
+    mode: 'push' | 'pull';
+    forceFirstReg: boolean;
+    pendingRange: { from: string; to: string } | null;
+  }>({ open: false, mode: 'push', forceFirstReg: false, pendingRange: null });
 
   // Command header instant search
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -127,13 +158,15 @@ export default function App() {
     let mounted = true;
     (async () => {
       await ensureSeeded();
-      const [savedLang, savedAuth] = await Promise.all([
+      const [savedLang, savedAuth, savedSyncMeta] = await Promise.all([
         getSavedLanguage(),
         getLocalAuthConfig(),
+        getCloudSyncMeta(),
       ]);
       if (mounted) {
         setLang(savedLang);
         setAuthConfig(savedAuth);
+        setCloudSyncMeta(savedSyncMeta);
         if (savedAuth?.pilotSkipped) {
           setSessionRole('owner');
         } else {
@@ -148,6 +181,9 @@ export default function App() {
   }, []);
 
   const handleLockDesk = useCallback(() => {
+    setSessionPins(null);
+    setCloudSnapshot(null);
+    setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
     if (authConfig?.configured) {
       setSessionRole(null);
       setShowPinSetup(false);
@@ -256,6 +292,171 @@ export default function App() {
         .filter((e) => e.date === todayDate)
         .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [rawExpenses, todayDate]
+  );
+
+  // Derived cloud sync status (computed locally, zero network blocking)
+  const pendingSyncCount = useMemo(
+    () => computePendingSyncCount(cloudSyncMeta, rawCashCloseouts, rawPayments, rawExpenses),
+    [cloudSyncMeta, rawCashCloseouts, rawPayments, rawExpenses]
+  );
+
+  const cloudSyncStatus: CloudSyncStatus = useMemo(() => {
+    if (!isOnline) return 'offline';
+    if (cloudSyncing) return 'syncing';
+    if (pendingSyncCount > 0 || !cloudSyncMeta.lastSyncedAt) return 'pending';
+    return 'synced';
+  }, [isOnline, cloudSyncing, pendingSyncCount, cloudSyncMeta.lastSyncedAt]);
+
+  const runPushSync = useCallback(
+    async (pins: SessionPins): Promise<boolean> => {
+      setCloudSyncing(true);
+      try {
+        const res = await pushSyncToCloud({
+          pin: pins.pin,
+          ownerPin: pins.ownerPin,
+          gerantPin: pins.gerantPin,
+          lang,
+          closeouts: rawCashCloseouts,
+          payments: rawPayments,
+          expenses: rawExpenses,
+          members: rawMembers,
+          sportsPlans,
+        });
+        setCloudSyncMeta(res.meta);
+
+        if (res.ok) {
+          toast.success(t.cloudSync.syncedToast);
+          return true;
+        }
+
+        toast.error(res.error || t.cloudSync.statusOffline);
+        if (res.needsPinSetup) {
+          setPinDialogState({
+            open: true,
+            mode: 'push',
+            forceFirstReg: true,
+            pendingRange: null,
+          });
+        } else if (res.unauthorized) {
+          setSessionPins(null);
+          setPinDialogState({
+            open: true,
+            mode: 'push',
+            forceFirstReg: false,
+            pendingRange: null,
+          });
+        }
+        return false;
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [lang, rawCashCloseouts, rawPayments, rawExpenses, rawMembers, sportsPlans, t]
+  );
+
+  const handleSyncNow = useCallback(() => {
+    if (!isOnline) {
+      toast.error(t.cloudSync.statusOffline);
+      return;
+    }
+    const canPushDirectly =
+      Boolean(sessionPins?.pin) &&
+      (cloudSyncMeta.gymRegistered || Boolean(sessionPins?.ownerPin && sessionPins?.gerantPin));
+
+    if (canPushDirectly && sessionPins) {
+      void runPushSync(sessionPins);
+      return;
+    }
+
+    setPinDialogState({
+      open: true,
+      mode: 'push',
+      forceFirstReg: !cloudSyncMeta.gymRegistered,
+      pendingRange: null,
+    });
+  }, [isOnline, sessionPins, cloudSyncMeta.gymRegistered, runPushSync, t]);
+
+  const runPullCloud = useCallback(
+    async (ownerPin: string, fromDate: string, toDate: string): Promise<boolean> => {
+      setCloudLoading(true);
+      try {
+        const res = await fetchCloudSnapshot(ownerPin, fromDate, toDate, lang);
+        if (res.ok && res.snapshot) {
+          setCloudSnapshot(res.snapshot);
+          toast.success(t.cloudSync.cloudRefreshedToast);
+          return true;
+        }
+        toast.error(res.error || t.cloudSync.statusOffline);
+        if (res.unauthorized) {
+          setSessionPins((prev) => (prev ? { ...prev, ownerPin: undefined } : null));
+          setPinDialogState({
+            open: true,
+            mode: 'pull',
+            forceFirstReg: false,
+            pendingRange: { from: fromDate, to: toDate },
+          });
+        }
+        return false;
+      } finally {
+        setCloudLoading(false);
+      }
+    },
+    [lang, t]
+  );
+
+  const handleRefreshFromCloud = useCallback(
+    (fromDate: string, toDate: string) => {
+      if (!isOnline) {
+        toast.error(t.cloudSync.statusOffline);
+        return;
+      }
+      if (sessionPins?.ownerPin) {
+        void runPullCloud(sessionPins.ownerPin, fromDate, toDate);
+        return;
+      }
+      setPinDialogState({
+        open: true,
+        mode: 'pull',
+        forceFirstReg: false,
+        pendingRange: { from: fromDate, to: toDate },
+      });
+    },
+    [isOnline, sessionPins, runPullCloud, t]
+  );
+
+  const handlePinDialogSubmit = useCallback(
+    async (values: SyncPinSubmitValues) => {
+      if (pinDialogState.mode === 'pull') {
+        const range = pinDialogState.pendingRange ?? { from: todayDate, to: todayDate };
+        const ownerPin = values.ownerPin || values.pin;
+        const ok = await runPullCloud(ownerPin, range.from, range.to);
+        if (ok) {
+          setSessionPins((prev) => ({
+            pin: prev?.pin || ownerPin,
+            gerantPin: prev?.gerantPin,
+            ownerPin,
+          }));
+          setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
+        }
+        return;
+      }
+
+      const nextPins: SessionPins = {
+        pin: values.pin,
+        ownerPin: values.ownerPin,
+        gerantPin: values.gerantPin,
+      };
+      setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
+      const ok = await runPushSync(nextPins);
+      if (ok) {
+        setSessionPins((prev) => ({
+          pin: nextPins.pin,
+          ownerPin: nextPins.ownerPin ?? prev?.ownerPin,
+          gerantPin: nextPins.gerantPin ?? prev?.gerantPin,
+        }));
+      }
+    },
+    [pinDialogState, todayDate, runPullCloud, runPushSync]
   );
 
   const commandResults = useMemo(() => {
@@ -410,8 +611,9 @@ export default function App() {
           onCancelSetup={
             showPinSetup && sessionRole !== null ? () => setShowPinSetup(false) : undefined
           }
-          onUnlock={(role, updatedConfig) => {
+          onUnlock={(role, updatedConfig, unlockedPins) => {
             if (updatedConfig) setAuthConfig(updatedConfig);
+            setSessionPins(unlockedPins ?? null);
             setSessionRole(role);
             setShowPinSetup(false);
             if (role === 'gerant') {
@@ -711,7 +913,7 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             {/* Compact Local / Offline Status Pill */}
             <div
-              className="hidden md:inline-flex items-center gap-2 rounded-full border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)]"
+              className="hidden 2xl:inline-flex items-center gap-2 rounded-full border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)]"
               title={t.common.offlineBadge}
             >
               <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
@@ -732,6 +934,16 @@ export default function App() {
                 {isOnline ? t.common.localReady : t.common.offlineMode}
               </span>
             </div>
+
+            {/* Cloud Sync Status Badge + Sync Now Button */}
+            <CloudSyncBadge
+              status={cloudSyncStatus}
+              pendingCount={pendingSyncCount}
+              lastSyncedAt={cloudSyncMeta.lastSyncedAt}
+              lang={lang}
+              t={t}
+              onSyncNow={handleSyncNow}
+            />
 
             {/* Real Dark / Light Theme Toggle */}
             <button
@@ -914,6 +1126,9 @@ export default function App() {
                   lang={lang}
                   t={t}
                   onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
+                  cloudSnapshot={cloudSnapshot}
+                  cloudLoading={cloudLoading}
+                  onRefreshFromCloud={handleRefreshFromCloud}
                 />
               )}
 
@@ -926,6 +1141,12 @@ export default function App() {
                   onAuthConfigChange={(cfg) => setAuthConfig(cfg)}
                   onOpenPinSetup={() => setShowPinSetup(true)}
                   onLockNow={handleLockDesk}
+                  cloudSyncMeta={cloudSyncMeta}
+                  cloudSyncStatus={cloudSyncStatus}
+                  cloudPendingCount={pendingSyncCount}
+                  cloudCloseoutsCount={rawCashCloseouts.length}
+                  cloudTransactionsCount={rawPayments.length + rawExpenses.length}
+                  onSyncNow={handleSyncNow}
                 />
               )}
             </>
@@ -1084,6 +1305,22 @@ export default function App() {
         member={cardMember}
         lang={lang}
         t={t}
+      />
+
+      <CloudSyncPinDialog
+        open={pinDialogState.open}
+        mode={pinDialogState.mode}
+        firstRegistration={pinDialogState.forceFirstReg || !cloudSyncMeta.gymRegistered}
+        busy={cloudSyncing || cloudLoading}
+        t={t}
+        onOpenChange={(open) =>
+          setPinDialogState((prev) => ({
+            ...prev,
+            open,
+            pendingRange: open ? prev.pendingRange : null,
+          }))
+        }
+        onSubmit={handlePinDialogSubmit}
       />
 
       <OfflineIndicator t={t} />

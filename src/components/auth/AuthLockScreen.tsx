@@ -54,6 +54,12 @@ import { cn } from '@/lib/utils';
 
 type ScreenMode = 'unlock' | 'setup' | 'recoveryDisplay' | 'forgot';
 
+export interface SessionPins {
+  pin: string;
+  ownerPin?: string;
+  gerantPin?: string;
+}
+
 interface AuthLockScreenProps {
   authConfig: LocalAuthConfig | null;
   initialMode: 'unlock' | 'setup';
@@ -61,7 +67,7 @@ interface AuthLockScreenProps {
   lang: Language;
   t: Translations;
   onSwitchLang: (lang: Language) => void;
-  onUnlock: (role: UserRole, updatedConfig?: LocalAuthConfig) => void;
+  onUnlock: (role: UserRole, updatedConfig?: LocalAuthConfig, sessionPins?: SessionPins) => void;
   onConfigChange: (config: LocalAuthConfig | null) => void;
   onCancelSetup?: () => void;
 }
@@ -110,6 +116,7 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
   const [savingSetup, setSavingSetup] = useState(false);
   const [generatedRecoveryCode, setGeneratedRecoveryCode] = useState('');
   const [pendingSavedConfig, setPendingSavedConfig] = useState<LocalAuthConfig | null>(null);
+  const [pendingSetupPins, setPendingSetupPins] = useState<SessionPins | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Skip for pilot dialog
@@ -192,9 +199,16 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
         setLockoutState({ failedCount: 0, lockedUntilMs: 0 });
         setPinError(null);
         setUnlockTick(true);
+        const verifiedPin = pin;
         // 180ms Volt confirmation tick fading straight into dashboard
         window.setTimeout(() => {
-          onUnlock(selectedRole);
+          onUnlock(
+            selectedRole,
+            undefined,
+            selectedRole === 'owner'
+              ? { pin: verifiedPin, ownerPin: verifiedPin }
+              : { pin: verifiedPin, gerantPin: verifiedPin }
+          );
         }, 200);
       } else {
         const nextLock = recordFailedAttempt();
@@ -288,6 +302,7 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
       );
       onConfigChange(config);
       setPendingSavedConfig(config);
+      setPendingSetupPins({ pin: ownerPin, ownerPin, gerantPin });
       setGeneratedRecoveryCode(recoveryCode);
       setGerantPin('');
       setGerantPinConfirm('');
@@ -1002,7 +1017,11 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
 
                 <Button
                   size="lg"
-                  onClick={() => onUnlock('owner', pendingSavedConfig ?? undefined)}
+                  onClick={() => {
+                    const pins = pendingSetupPins ?? undefined;
+                    setPendingSetupPins(null);
+                    onUnlock('owner', pendingSavedConfig ?? undefined, pins);
+                  }}
                   className="w-full min-h-[52px] rounded-2xl text-base font-extrabold"
                 >
                   <CheckCircle2 className="h-5 w-5" />
