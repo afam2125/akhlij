@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Toaster, toast } from 'sonner';
 import {
+  AlertTriangle,
   BarChart3,
   Dumbbell,
   Eye,
+  KeyRound,
   LayoutDashboard,
-  Lock,
+  LogOut,
   Menu,
   MessageCircle,
   Moon,
@@ -15,7 +16,6 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sun,
   UserCheck,
@@ -25,15 +25,15 @@ import {
 } from 'lucide-react';
 import type {
   AppView,
-  CloudSyncMeta,
-  CloudSyncSnapshot,
-  CloudSyncStatus,
+  CashCloseout,
+  CheckIn,
+  Expense,
   Language,
-  LocalAuthConfig,
   Member,
   MemberFilterPreset,
   MemberWithSummary,
   Payment,
+  SportPlan,
   UserRole,
 } from '@/types/gym';
 import { formatRemainingLabel, translations } from '@/lib/i18n';
@@ -46,36 +46,19 @@ import {
   todayISO,
 } from '@/lib/business-logic';
 import {
-  SETTING_KEYS,
-  db,
-  ensureSeeded,
+  DEFAULT_SPORTS_PLANS,
+  D1UnauthorizedError,
+  clearAccessKey,
+  fetchAllFromD1,
+  fetchCurrentUser,
   getSavedLanguage,
-  logCheckInWithGuard,
+  saveAccessKey,
+  saveCheckInWithGuardToD1,
   saveLanguage,
-} from '@/lib/db';
-import {
-  clearSavedOwnerPin,
-  clearSessionUnlockState,
-  getLocalAuthConfig,
-  getSavedOwnerPin,
-  getUnlockedAt,
-  saveOwnerPinLocal,
-  saveUnlockedAt,
-} from '@/lib/auth';
-import { promptOwnerPin, resolveOwnerPinPrompt } from '@/lib/owner-pin-prompt';
-import {
-  CLOUD_GYM_ID,
-  computePendingSyncCount,
-  fetchCloudSnapshot,
-  getCloudSyncMeta,
-  probeCloudGymStatus,
-  pushSyncToCloud,
-  type CloudGymProbeResult,
-} from '@/lib/cloud-sync';
-import { useAutoLock } from '@/hooks/useAutoLock';
-import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+} from '@/lib/d1-api';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select-native';
 import {
@@ -87,7 +70,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { PWAInstallButton } from '@/components/shared/PWAInstallButton';
-import { OfflineIndicator } from '@/components/shared/OfflineIndicator';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { StatusText } from '@/components/shared/StatusText';
 import { DashboardView } from '@/components/views/DashboardView';
@@ -104,47 +86,39 @@ import { ReceiptModal } from '@/components/modals/ReceiptModal';
 import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
 import { CloudSyncBadge } from '@/components/shared/CloudSyncBadge';
-import { CloudSyncPinDialog, type SyncPinSubmitValues } from '@/components/modals/CloudSyncPinDialog';
-import { AuthLockScreen, type SessionPins } from '@/components/auth/AuthLockScreen';
 import { cn } from '@/lib/utils';
 
 export default function App() {
-  const isOnline = useOnlineStatus();
   const { theme, toggleTheme } = useTheme();
-  const [lang, setLang] = useState<Language>('ar');
+  const [lang, setLang] = useState<Language>(() => getSavedLanguage());
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [membersFilterPreset, setMembersFilterPreset] = useState<MemberFilterPreset>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [dbReady, setDbReady] = useState(false);
-  // Local Auth state: sessionRole stays strictly in memory (never persisted to localStorage)
-  const [authConfig, setAuthConfig] = useState<LocalAuthConfig | null>(null);
-  const [sessionRole, setSessionRole] = useState<UserRole | null>(null);
-  const [showPinSetup, setShowPinSetup] = useState(false);
-  const [cloudGymStatus, setCloudGymStatus] = useState<CloudGymProbeResult>('unavailable');
-  // Plain-text PINs strictly in memory for /api/sync requests; cleared immediately on lock
-  const [sessionPins, setSessionPins] = useState<SessionPins | null>(null);
-  const [cloudSyncMeta, setCloudSyncMeta] = useState<CloudSyncMeta>({
-    gymId: CLOUD_GYM_ID,
-    gymRegistered: false,
-    lastSyncedAt: null,
-    lastSyncedCloseouts: 0,
-    lastSyncedTransactions: 0,
-    lastError: null,
-  });
-  const [cloudSyncing, setCloudSyncing] = useState(false);
-  const [cloudSnapshot, setCloudSnapshot] = useState<CloudSyncSnapshot | null>(null);
-  const [cloudLoading, setCloudLoading] = useState(false);
-  const cloudLoadingRef = useRef(false);
-  const autoPushTimerRef = useRef<number | null>(null);
-  const autoPushInFlightRef = useRef(false);
-  const lastAutoPushedSignatureRef = useRef<string | null>(null);
-  const [pinDialogState, setPinDialogState] = useState<{
-    open: boolean;
-    mode: 'push' | 'pull';
-    forceFirstReg: boolean;
-    pendingRange: { from: string; to: string } | null;
-  }>({ open: false, mode: 'push', forceFirstReg: false, pendingRange: null });
+
+  // Live Cloudflare D1 state (single source of truth)
+  const [sportsPlans, setSportsPlans] = useState<SportPlan[]>(DEFAULT_SPORTS_PLANS);
+  const [rawMembers, setRawMembers] = useState<Member[]>([]);
+  const [rawPayments, setRawPayments] = useState<Payment[]>([]);
+  const [rawCheckins, setRawCheckins] = useState<CheckIn[]>([]);
+  const [rawExpenses, setRawExpenses] = useState<Expense[]>([]);
+  const [rawCashCloseouts, setRawCashCloseouts] = useState<CashCloseout[]>([]);
+  const [openingFloatMAD, setOpeningFloatMAD] = useState<number>(0);
+
+  const [initialLoaded, setInitialLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastLoadedAt, setLastLoadedAt] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Simple two-key auth (akhlij_access_key in localStorage, never locks on refresh)
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [userRole, setUserRole] = useState<UserRole>('gerant');
+  const [accessKeyInput, setAccessKeyInput] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const roleResolvedRef = useRef(false);
+  const isOwner = userRole === 'owner';
 
   // Command header instant search
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -169,83 +143,103 @@ export default function App() {
 
   const t = translations[lang];
 
-  // Bootstrap DB: read existing Dexie records & local auth config first (NO auto demo seeding)
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      await ensureSeeded();
-      const [savedLang, savedAuth, savedSyncMeta] = await Promise.all([
-        getSavedLanguage(),
-        getLocalAuthConfig(CLOUD_GYM_ID),
-        getCloudSyncMeta(),
-      ]);
-
-      // Only probe GET /api/sync if NO local gym auth config exists yet
-      let probe: CloudGymProbeResult = 'unavailable';
-      if (!savedAuth?.configured && !savedAuth?.pilotSkipped) {
-        probe = await probeCloudGymStatus(CLOUD_GYM_ID);
-      } else if (savedSyncMeta.gymRegistered) {
-        probe = 'exists';
+  const refreshFromD1 = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const state = await fetchAllFromD1();
+      setSportsPlans(state.sportsPlans);
+      setRawMembers(state.members);
+      setRawPayments(state.payments);
+      setRawCheckins(state.checkins);
+      setRawExpenses(state.expenses);
+      setRawCashCloseouts(state.cashCloseouts);
+      setOpeningFloatMAD(state.openingFloatMAD);
+      setLastLoadedAt(state.loadedAt);
+      setLoadError(null);
+    } catch (err) {
+      if (err instanceof D1UnauthorizedError) {
+        clearAccessKey();
+        setAuthenticated(false);
+        setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صالح' : 'Clé d’accès invalide');
+        setLoadError(null);
+      } else {
+        const message = err instanceof Error ? err.message : 'Erreur Cloudflare D1';
+        console.error('[d1-api] failed to fetch live data:', message);
+        setLoadError(message);
       }
+    } finally {
+      setRefreshing(false);
+      setInitialLoaded(true);
+    }
+  }, [lang]);
 
-      const savedOwnerPin = getSavedOwnerPin();
-      const savedUnlockedAt = getUnlockedAt();
-
-      if (mounted) {
-        setLang(savedLang);
-        setAuthConfig(savedAuth);
-        setCloudSyncMeta(savedSyncMeta);
-        setCloudGymStatus(probe);
-        if (savedOwnerPin) {
-          setSessionPins({ pin: savedOwnerPin, ownerPin: savedOwnerPin });
+  // Verify saved akhlij_access_key once on startup (NEVER locks on page refresh when valid)
+  const bootedRef = useRef(false);
+  useEffect(() => {
+    if (bootedRef.current) return;
+    bootedRef.current = true;
+    fetchCurrentUser()
+      .then((user) => {
+        setUserRole(user.role);
+        setAuthenticated(true);
+        setLoginError(null);
+        if (user.role === 'owner' && !roleResolvedRef.current) {
+          setActiveView('reports');
         }
-        if (savedAuth?.pilotSkipped || (savedUnlockedAt && (savedAuth?.configured || savedOwnerPin))) {
-          setSessionRole('owner');
+        roleResolvedRef.current = true;
+        setAuthChecked(true);
+        void refreshFromD1();
+      })
+      .catch((err) => {
+        if (err instanceof D1UnauthorizedError) {
+          setAuthenticated(false);
+          setInitialLoaded(true);
         } else {
-          setSessionRole(null);
+          const message = err instanceof Error ? err.message : 'Erreur Cloudflare D1';
+          setAuthenticated(true);
+          setLoadError(message);
+          setInitialLoaded(true);
         }
-        setDbReady(true);
+        setAuthChecked(true);
+      });
+  }, [refreshFromD1]);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const candidate = accessKeyInput.trim();
+    if (!candidate) return;
+    setLoginSubmitting(true);
+    setLoginError(null);
+    try {
+      const user = await fetchCurrentUser(candidate);
+      saveAccessKey(candidate);
+      setUserRole(user.role);
+      setAuthenticated(true);
+      setAccessKeyInput('');
+      setActiveView(user.role === 'owner' ? 'reports' : 'dashboard');
+      roleResolvedRef.current = true;
+      await refreshFromD1();
+    } catch (err) {
+      if (err instanceof D1UnauthorizedError) {
+        setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صحيح' : 'Clé d’accès incorrecte');
+      } else {
+        setLoginError(err instanceof Error ? err.message : 'Erreur de connexion');
       }
-    })();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const handleLockDesk = useCallback(() => {
-    if (autoPushTimerRef.current !== null) {
-      window.clearTimeout(autoPushTimerRef.current);
-      autoPushTimerRef.current = null;
+    } finally {
+      setLoginSubmitting(false);
     }
-    lastAutoPushedSignatureRef.current = null;
-    resolveOwnerPinPrompt(null);
-    clearSessionUnlockState();
-    setSessionPins(null);
-    setCloudSnapshot(null);
-    setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
-    if (authConfig?.configured || cloudGymStatus === 'exists') {
-      setSessionRole(null);
-      setShowPinSetup(false);
-      setCommandOpen(false);
-      setMobileMenuOpen(false);
-    } else {
-      setShowPinSetup(true);
-    }
-  }, [authConfig, cloudGymStatus]);
+  };
 
-  // Optional inactivity auto-lock timer
-  useAutoLock(
-    dbReady && Boolean(authConfig?.configured) && sessionRole !== null,
-    authConfig?.autoLockMinutes ?? 15,
-    handleLockDesk
-  );
-
-  // Guard restricted views when signed in as Gérant
-  useEffect(() => {
-    if (sessionRole === 'gerant' && (activeView === 'reports' || activeView === 'settings')) {
-      setActiveView('dashboard');
-    }
-  }, [sessionRole, activeView]);
+  const handleLogout = () => {
+    clearAccessKey();
+    setAuthenticated(false);
+    setUserRole('gerant');
+    roleResolvedRef.current = false;
+    setAccessKeyInput('');
+    setLoginError(null);
+    setLoadError(null);
+    setMobileMenuOpen(false);
+  };
 
   // Keep <html lang dir> synchronized for full Arabic RTL / French LTR
   useEffect(() => {
@@ -293,24 +287,6 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClick);
   }, [commandOpen]);
 
-  // Live Dexie subscriptions
-  const sportsPlans = useLiveQuery(() => db.sportsPlans.toArray(), [], []);
-  const rawMembers = useLiveQuery(() => db.members.toArray(), [], []);
-  const rawPayments = useLiveQuery(() => db.payments.toArray(), [], []);
-  const rawCheckins = useLiveQuery(() => db.checkins.toArray(), [], []);
-  const rawExpenses = useLiveQuery(() => db.expenses.toArray(), [], []);
-  const rawCashCloseouts = useLiveQuery(() => db.cashCloseouts.toArray(), [], []);
-  const openingFloatEntry = useLiveQuery(
-    () => db.settings.get(SETTING_KEYS.OPENING_FLOAT),
-    [],
-    undefined
-  );
-
-  const openingFloatMAD = useMemo(() => {
-    const val = Number(openingFloatEntry?.value);
-    return Number.isFinite(val) && val >= 0 ? val : 0;
-  }, [openingFloatEntry]);
-
   const memberSummaries = useMemo(
     () => buildMemberSummaries(rawMembers, rawPayments, rawCheckins, sportsPlans),
     [rawMembers, rawPayments, rawCheckins, sportsPlans]
@@ -331,320 +307,6 @@ export default function App() {
         .filter((e) => e.date === todayDate)
         .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [rawExpenses, todayDate]
-  );
-
-  // Derived cloud sync status (computed locally, zero network blocking)
-  const pendingSyncCount = useMemo(
-    () => computePendingSyncCount(cloudSyncMeta, rawCashCloseouts, rawPayments, rawExpenses),
-    [cloudSyncMeta, rawCashCloseouts, rawPayments, rawExpenses]
-  );
-
-  const cloudSyncStatus: CloudSyncStatus = useMemo(() => {
-    if (!isOnline) return 'offline';
-    if (cloudSyncing) return 'syncing';
-    if (cloudSyncMeta.lastErrorCode) return 'error';
-    if (pendingSyncCount > 0 || !cloudSyncMeta.lastSyncedAt) return 'pending';
-    return 'synced';
-  }, [isOnline, cloudSyncing, cloudSyncMeta.lastErrorCode, pendingSyncCount, cloudSyncMeta.lastSyncedAt]);
-
-  const runPushSync = useCallback(
-    async (pins: SessionPins): Promise<boolean> => {
-      setCloudSyncing(true);
-      try {
-        const res = await pushSyncToCloud({
-          pin: pins.pin,
-          ownerPin: pins.ownerPin,
-          gerantPin: pins.gerantPin,
-          lang,
-        });
-        setCloudSyncMeta(res.meta);
-
-        if (res.ok) {
-          toast.success(
-            t.cloudSync.syncedCountsToast
-              .replace('{c}', String(res.syncedCloseouts ?? 0))
-              .replace('{t}', String(res.syncedTransactions ?? 0))
-          );
-          return true;
-        }
-
-        toast.error(res.error || t.cloudSync.statusOffline);
-        if (res.needsPinSetup) {
-          setPinDialogState({
-            open: true,
-            mode: 'push',
-            forceFirstReg: true,
-            pendingRange: null,
-          });
-        } else if (res.unauthorized) {
-          clearSavedOwnerPin();
-          setSessionPins(null);
-          void promptOwnerPin(() => {
-            setPinDialogState({
-              open: true,
-              mode: 'push',
-              forceFirstReg: false,
-              pendingRange: null,
-            });
-          });
-        }
-        return false;
-      } finally {
-        setCloudSyncing(false);
-      }
-    },
-    [lang, t]
-  );
-
-  const handleSyncNow = useCallback(() => {
-    if (!isOnline) {
-      toast.error(t.cloudSync.statusOffline);
-      return;
-    }
-    const savedOwner = getSavedOwnerPin();
-    const activePin = sessionPins?.pin || savedOwner || '';
-    const activeOwnerPin = sessionPins?.ownerPin || savedOwner || undefined;
-    const canPushDirectly =
-      Boolean(activePin) &&
-      (cloudSyncMeta.gymRegistered || Boolean(activeOwnerPin && sessionPins?.gerantPin));
-
-    if (canPushDirectly) {
-      void runPushSync({
-        pin: activePin,
-        ownerPin: activeOwnerPin,
-        gerantPin: sessionPins?.gerantPin,
-      });
-      return;
-    }
-
-    void promptOwnerPin(() => {
-      setPinDialogState({
-        open: true,
-        mode: 'push',
-        forceFirstReg: !cloudSyncMeta.gymRegistered,
-        pendingRange: null,
-      });
-    });
-  }, [isOnline, sessionPins, cloudSyncMeta.gymRegistered, runPushSync, t]);
-
-  const runPullCloud = useCallback(
-    async (ownerPin: string, fromDate: string, toDate: string): Promise<boolean> => {
-      setCloudLoading(true);
-      try {
-        const res = await fetchCloudSnapshot(ownerPin, fromDate, toDate, lang);
-        if (res.ok && res.snapshot) {
-          saveOwnerPinLocal(ownerPin);
-          setCloudSnapshot(res.snapshot);
-          toast.success(t.cloudSync.cloudRefreshedToast);
-          return true;
-        }
-        toast.error(res.error || t.cloudSync.statusOffline);
-        if (res.unauthorized) {
-          clearSavedOwnerPin();
-          setSessionPins((prev) => (prev ? { ...prev, ownerPin: undefined } : null));
-          void promptOwnerPin(() => {
-            setPinDialogState({
-              open: true,
-              mode: 'pull',
-              forceFirstReg: false,
-              pendingRange: { from: fromDate, to: toDate },
-            });
-          });
-        }
-        return false;
-      } finally {
-        setCloudLoading(false);
-      }
-    },
-    [lang, t]
-  );
-
-  const handleRefreshFromCloud = useCallback(
-    (fromDate: string, toDate: string) => {
-      if (!isOnline) {
-        toast.error(t.cloudSync.statusOffline);
-        return;
-      }
-      const ownerPin = sessionPins?.ownerPin || getSavedOwnerPin();
-      if (ownerPin) {
-        void runPullCloud(ownerPin, fromDate, toDate);
-        return;
-      }
-      // Mutex-locked prompt: opens only once even across concurrent calls / Strict Mode double-effects
-      void promptOwnerPin(() => {
-        setPinDialogState({
-          open: true,
-          mode: 'pull',
-          forceFirstReg: false,
-          pendingRange: { from: fromDate, to: toDate },
-        });
-      });
-    },
-    [isOnline, sessionPins, runPullCloud, t]
-  );
-
-  // Silent background auto-pull for Owner Cloud tab (open + 60s visibility polling)
-  const handleAutoRefreshFromCloud = useCallback(
-    async (fromDate: string, toDate: string) => {
-      const ownerPin = sessionPins?.ownerPin || getSavedOwnerPin();
-      if (!navigator.onLine || !ownerPin || cloudLoadingRef.current) return;
-      cloudLoadingRef.current = true;
-      setCloudLoading(true);
-      try {
-        const res = await fetchCloudSnapshot(ownerPin, fromDate, toDate, lang);
-        if (res.ok && res.snapshot) {
-          setCloudSnapshot(res.snapshot);
-        } else if (res.unauthorized) {
-          clearSavedOwnerPin();
-        }
-      } finally {
-        cloudLoadingRef.current = false;
-        setCloudLoading(false);
-      }
-    },
-    [sessionPins, lang]
-  );
-
-  // Deterministic fingerprint of financial tables to detect saves/edits/deletes automatically
-  const syncDataSignature = useMemo(() => {
-    const latestCloseout = rawCashCloseouts.reduce(
-      (max, c) => (c.closedAt > max ? c.closedAt : max),
-      ''
-    );
-    const latestPayment = rawPayments.reduce(
-      (max, p) => (p.paidAt > max ? p.paidAt : max),
-      ''
-    );
-    const latestExpense = rawExpenses.reduce(
-      (max, e) => (e.spentAt > max ? e.spentAt : max),
-      ''
-    );
-    return `${rawCashCloseouts.length}:${latestCloseout}|${rawPayments.length}:${latestPayment}|${rawExpenses.length}:${latestExpense}`;
-  }, [rawCashCloseouts, rawPayments, rawExpenses]);
-
-  const runSilentAutoPush = useCallback(async () => {
-    if (!navigator.onLine || autoPushInFlightRef.current) return;
-    const savedOwner = getSavedOwnerPin();
-    const activePin = sessionPins?.pin || savedOwner;
-    const activeOwnerPin = sessionPins?.ownerPin || savedOwner || undefined;
-    if (!activePin) return; // Never prompt during background auto-sync if PIN isn't saved
-    const canPush =
-      cloudSyncMeta.gymRegistered || Boolean(activeOwnerPin && sessionPins?.gerantPin);
-    if (!canPush) return;
-
-    autoPushInFlightRef.current = true;
-    setCloudSyncing(true);
-    try {
-      const res = await pushSyncToCloud({
-        pin: activePin,
-        ownerPin: activeOwnerPin,
-        gerantPin: sessionPins?.gerantPin,
-        lang,
-      });
-      setCloudSyncMeta(res.meta);
-      if (res.ok) {
-        lastAutoPushedSignatureRef.current = syncDataSignature;
-      } else if (res.unauthorized) {
-        clearSavedOwnerPin();
-      }
-    } catch (err) {
-      console.error('[cloud-sync] auto-push unexpected error:', err instanceof Error ? err.message : err);
-    } finally {
-      autoPushInFlightRef.current = false;
-      setCloudSyncing(false);
-    }
-  }, [sessionPins, cloudSyncMeta.gymRegistered, lang, syncDataSignature]);
-
-  const scheduleDebouncedAutoPush = useCallback(
-    (delayMs = 2000) => {
-      if (autoPushTimerRef.current !== null) {
-        window.clearTimeout(autoPushTimerRef.current);
-      }
-      autoPushTimerRef.current = window.setTimeout(() => {
-        autoPushTimerRef.current = null;
-        void runSilentAutoPush();
-      }, delayMs);
-    },
-    [runSilentAutoPush]
-  );
-
-  // Auto-push once on login/startup AND 2s debounced after any payment/expense/closeout save
-  useEffect(() => {
-    const hasPin = Boolean(sessionPins?.pin || getSavedOwnerPin());
-    if (!dbReady || sessionRole === null || !hasPin || !isOnline) return;
-    const canPush =
-      cloudSyncMeta.gymRegistered ||
-      Boolean((sessionPins?.ownerPin || getSavedOwnerPin()) && sessionPins?.gerantPin);
-    if (!canPush) return;
-    if (lastAutoPushedSignatureRef.current === syncDataSignature) return;
-
-    scheduleDebouncedAutoPush(2000);
-    return () => {
-      if (autoPushTimerRef.current !== null) {
-        window.clearTimeout(autoPushTimerRef.current);
-        autoPushTimerRef.current = null;
-      }
-    };
-  }, [
-    dbReady,
-    sessionRole,
-    sessionPins,
-    isOnline,
-    cloudSyncMeta.gymRegistered,
-    syncDataSignature,
-    scheduleDebouncedAutoPush,
-  ]);
-
-  // Auto-push whenever internet connectivity returns
-  useEffect(() => {
-    const onOnline = () => {
-      if (dbReady && sessionRole !== null && (sessionPins?.pin || getSavedOwnerPin())) {
-        scheduleDebouncedAutoPush(2000);
-      }
-    };
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [dbReady, sessionRole, sessionPins, scheduleDebouncedAutoPush]);
-
-  const handlePinDialogSubmit = useCallback(
-    async (values: SyncPinSubmitValues) => {
-      if (pinDialogState.mode === 'pull') {
-        const range = pinDialogState.pendingRange ?? { from: todayDate, to: todayDate };
-        const ownerPin = values.ownerPin || values.pin;
-        const ok = await runPullCloud(ownerPin, range.from, range.to);
-        if (ok) {
-          saveOwnerPinLocal(ownerPin);
-          setSessionPins((prev) => ({
-            pin: prev?.pin || ownerPin,
-            gerantPin: prev?.gerantPin,
-            ownerPin,
-          }));
-          setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
-          resolveOwnerPinPrompt(ownerPin);
-        }
-        return;
-      }
-
-      const nextPins: SessionPins = {
-        pin: values.pin,
-        ownerPin: values.ownerPin,
-        gerantPin: values.gerantPin,
-      };
-      setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
-      const ok = await runPushSync(nextPins);
-      if (ok) {
-        if (nextPins.ownerPin) saveOwnerPinLocal(nextPins.ownerPin);
-        setSessionPins((prev) => ({
-          pin: nextPins.pin,
-          ownerPin: nextPins.ownerPin ?? prev?.ownerPin,
-          gerantPin: nextPins.gerantPin ?? prev?.gerantPin,
-        }));
-        resolveOwnerPinPrompt(nextPins.ownerPin ?? nextPins.pin);
-      } else {
-        resolveOwnerPinPrompt(null);
-      }
-    },
-    [pinDialogState, todayDate, runPullCloud, runPushSync]
   );
 
   const commandResults = useMemo(() => {
@@ -670,32 +332,30 @@ export default function App() {
     [memberSummaries, detailMemberId]
   );
 
-  const switchLanguage = async (next: Language) => {
+  const switchLanguage = (next: Language) => {
     if (next === lang) return;
     setLang(next);
-    await saveLanguage(next);
+    saveLanguage(next);
   };
-
-  const isOwner = sessionRole === 'owner';
 
   const allNavItems: Array<{
     id: AppView;
     label: string;
     shortLabel: string;
     Icon: React.ComponentType<{ className?: string }>;
-    ownerOnly?: boolean;
   }> = [
     { id: 'dashboard', label: t.nav.dashboard, shortLabel: t.nav.dashboard, Icon: LayoutDashboard },
     { id: 'members', label: t.nav.members, shortLabel: t.nav.members, Icon: Users },
     { id: 'checkin', label: t.nav.checkin, shortLabel: lang === 'ar' ? 'الحضور' : 'Pointage', Icon: QrCode },
     { id: 'payments', label: t.nav.payments, shortLabel: lang === 'ar' ? 'الصندوق' : 'Caisse', Icon: Wallet },
-    { id: 'reports', label: t.nav.reports, shortLabel: lang === 'ar' ? 'التقارير' : 'Rapports', Icon: BarChart3, ownerOnly: true },
-    { id: 'settings', label: t.nav.settings, shortLabel: lang === 'ar' ? 'الأثمنة' : 'Tarifs', Icon: SlidersHorizontal, ownerOnly: true },
+    { id: 'reports', label: t.nav.reports, shortLabel: lang === 'ar' ? 'التقارير' : 'Rapports', Icon: BarChart3 },
+    { id: 'settings', label: t.nav.settings, shortLabel: lang === 'ar' ? 'الأثمنة' : 'Tarifs', Icon: SlidersHorizontal },
   ];
+  const navItems = isOwner
+    ? allNavItems.filter((item) => item.id !== 'checkin')
+    : allNavItems;
 
-  const navItems = allNavItems.filter((item) => !item.ownerOnly || isOwner);
-
-  // Mobile sticky frosted-glass bottom tab bar (1-thumb views filtered by role)
+  // Mobile sticky frosted-glass bottom tab bar (1-thumb views)
   const bottomNavItems = navItems.filter((item) => item.id !== 'settings');
 
   const viewMeta: Record<AppView, { title: string; subtitle: string }> = {
@@ -708,15 +368,12 @@ export default function App() {
   };
 
   const handleOpenAddMember = () => {
+    if (isOwner) return;
     setEditingMember(null);
     setMemberFormOpen(true);
   };
 
   const handleNavigate = (view: AppView, preset?: MemberFilterPreset) => {
-    if (!isOwner && (view === 'reports' || view === 'settings')) {
-      toast.warning(t.auth.restrictedViewNotice);
-      return;
-    }
     if (view === 'members' && preset) {
       setMembersFilterPreset(preset);
     } else if (view === 'members') {
@@ -727,12 +384,13 @@ export default function App() {
   };
 
   const handleOpenQuickRenew = () => {
-    if (memberSummaries.length === 0) return;
+    if (isOwner || memberSummaries.length === 0) return;
     setQuickRenewSelectedId(String(memberSummaries[0].id));
     setQuickRenewPickerOpen(true);
   };
 
   const handleConfirmQuickRenewPick = () => {
+    if (isOwner) return;
     const found = memberSummaries.find((m) => String(m.id) === quickRenewSelectedId);
     if (!found) return;
     setQuickRenewPickerOpen(false);
@@ -741,39 +399,50 @@ export default function App() {
 
   const handleCommandCheckIn = useCallback(
     async (member: MemberWithSummary) => {
+      if (isOwner) return;
       const sportName = getSportDisplayName(member.sportPlan, lang);
       const isExpiredOrNone =
         member.computedStatus === 'expired' || member.computedStatus === 'none';
-      const result = await logCheckInWithGuard(member, sportName, isExpiredOrNone);
-      setCommandOpen(false);
-      setCommandQuery('');
-      if (!result.ok && result.reason === 'duplicate_cooldown') {
-        toast.warning(t.checkin.cooldownWarningTitle, {
-          description: t.checkin.cooldownWarningBody
-            .replace('{name}', member.fullName)
-            .replace('{m}', String(result.minutesSinceLast ?? 1)),
-        });
-        return;
-      }
-      if (isExpiredOrNone) {
-        toast.error(t.checkin.alertExpiredTitle, {
-          description: `${member.fullName} · ${formatRemainingLabel(member.daysRemaining, t)}`,
-        });
-      } else {
-        toast.success(
-          t.dashboard.checkedInShortToast.replace(
-            '{info}',
-            formatRemainingLabel(member.daysRemaining, t)
-          ),
-          { description: member.fullName }
+      try {
+        const result = await saveCheckInWithGuardToD1(
+          member,
+          rawCheckins,
+          sportName,
+          isExpiredOrNone
         );
+        setCommandOpen(false);
+        setCommandQuery('');
+        if (!result.ok && result.reason === 'duplicate_cooldown') {
+          toast.warning(t.checkin.cooldownWarningTitle, {
+            description: t.checkin.cooldownWarningBody
+              .replace('{name}', member.fullName)
+              .replace('{m}', String(result.minutesSinceLast ?? 1)),
+          });
+          return;
+        }
+        await refreshFromD1();
+        if (isExpiredOrNone) {
+          toast.error(t.checkin.alertExpiredTitle, {
+            description: `${member.fullName} · ${formatRemainingLabel(member.daysRemaining, t)}`,
+          });
+        } else {
+          toast.success(
+            t.dashboard.checkedInShortToast.replace(
+              '{info}',
+              formatRemainingLabel(member.daysRemaining, t)
+            ),
+            { description: member.fullName }
+          );
+        }
+      } catch {
+        toast.error(lang === 'ar' ? 'تعذر تسجيل الدخول' : 'Erreur de pointage');
       }
     },
-    [lang, t]
+    [isOwner, lang, rawCheckins, refreshFromD1, t]
   );
 
-  // Wait for IndexedDB bootstrap before choosing Lock vs Setup vs App
-  if (!dbReady) {
+  // Wait for initial key check / live D1 fetch
+  if (!authChecked || (authenticated && !initialLoaded)) {
     return (
       <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center">
         <p className="text-base font-bold text-[var(--text-muted)]">{t.common.loading}</p>
@@ -781,44 +450,75 @@ export default function App() {
     );
   }
 
-  // Only show the initial PIN setup screen if no local gym config exists AND GET /api/sync returned 404
-  const hasLocalConfig = Boolean(authConfig?.configured) || Boolean(authConfig?.pilotSkipped);
-  const needsSetupScreen = showPinSetup || (!hasLocalConfig && cloudGymStatus === 'not_found');
-  const needsUnlockScreen =
-    (Boolean(authConfig?.configured) || (!authConfig?.pilotSkipped && cloudGymStatus !== 'not_found')) &&
-    sessionRole === null;
-
-  if (needsSetupScreen || needsUnlockScreen) {
+  // Simple two-key login screen (ONLY shown when no key is saved or server returns 401)
+  if (!authenticated) {
     return (
-      <>
-        <AuthLockScreen
-          authConfig={authConfig}
-          initialMode={needsSetupScreen ? 'setup' : 'unlock'}
-          isFirstRun={!hasLocalConfig && cloudGymStatus === 'not_found' && !showPinSetup}
-          cloudGymStatus={cloudGymStatus}
-          lang={lang}
-          t={t}
-          onSwitchLang={(next) => void switchLanguage(next)}
-          onConfigChange={(cfg) => setAuthConfig(cfg)}
-          onCancelSetup={
-            showPinSetup && sessionRole !== null ? () => setShowPinSetup(false) : undefined
-          }
-          onUnlock={(role, updatedConfig, unlockedPins) => {
-            if (updatedConfig) setAuthConfig(updatedConfig);
-            saveUnlockedAt();
-            if (unlockedPins?.ownerPin) {
-              saveOwnerPinLocal(unlockedPins.ownerPin);
-            }
-            setSessionPins(unlockedPins ?? null);
-            setSessionRole(role);
-            setShowPinSetup(false);
-            if (role === 'gerant') {
-              setActiveView((prev) =>
-                prev === 'reports' || prev === 'settings' ? 'dashboard' : prev
-              );
-            }
-          }}
-        />
+      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_rgba(163,230,53,0.25)]">
+                <Dumbbell className="h-5 w-5" />
+              </div>
+              <div className="leading-tight">
+                <h1 className="text-lg font-extrabold text-[var(--text-primary)]">{t.brandName}</h1>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.brandSubtitle}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => switchLanguage(lang === 'ar' ? 'fr' : 'ar')}
+              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-extrabold uppercase text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {lang === 'ar' ? 'FR' : 'AR'}
+            </button>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="access-key-input" className="flex items-center gap-1.5 text-sm font-bold">
+                <KeyRound className="h-4 w-4 text-[var(--accent-volt)]" />
+                <span>{lang === 'ar' ? 'مفتاح الدخول' : 'Clé d’accès'}</span>
+              </Label>
+              <Input
+                id="access-key-input"
+                type="password"
+                dir="ltr"
+                value={accessKeyInput}
+                onChange={(e) => {
+                  setAccessKeyInput(e.target.value);
+                  if (loginError) setLoginError(null);
+                }}
+                placeholder="••••••••"
+                autoFocus
+                required
+                className="h-12 text-base font-mono"
+              />
+              {loginError && (
+                <p className="text-xs font-bold text-[var(--accent-rose)]">{loginError}</p>
+              )}
+            </div>
+
+            <Button
+              type="submit"
+              size="lg"
+              disabled={!accessKeyInput.trim() || loginSubmitting}
+              className="w-full"
+            >
+              <span>
+                {loginSubmitting
+                  ? (lang === 'ar' ? 'جاري التحقق...' : 'Vérification...')
+                  : (lang === 'ar' ? 'دخول' : 'Connexion')}
+              </span>
+            </Button>
+          </form>
+
+          <p className="text-center text-xs text-[var(--text-muted)]">
+            {lang === 'ar'
+              ? 'يتم حفظ المفتاح في هذا الجهاز ولن يُطلب عند التحديث.'
+              : 'La clé reste enregistrée sur cet appareil.'}
+          </p>
+        </div>
         <Toaster
           theme={theme}
           richColors
@@ -826,7 +526,7 @@ export default function App() {
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
           className="no-print"
         />
-      </>
+      </div>
     );
   }
 
@@ -1053,26 +753,30 @@ export default function App() {
                               </button>
 
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleCommandCheckIn(member)}
-                                  title={t.checkin.checkInBtn}
-                                  className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] hover:bg-[var(--accent-volt)] hover:text-[var(--accent-volt-ink)] transition-colors cursor-pointer"
-                                >
-                                  <UserCheck className="h-4 w-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRenewMember(member);
-                                    setCommandOpen(false);
-                                    setCommandQuery('');
-                                  }}
-                                  title={t.common.renew}
-                                  className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--accent-cyan-border)] hover:text-[var(--accent-cyan)] transition-colors cursor-pointer"
-                                >
-                                  <RefreshCw className="h-4 w-4" />
-                                </button>
+                                {!isOwner && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCommandCheckIn(member)}
+                                      title={t.checkin.checkInBtn}
+                                      className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] hover:bg-[var(--accent-volt)] hover:text-[var(--accent-volt-ink)] transition-colors cursor-pointer"
+                                    >
+                                      <UserCheck className="h-4 w-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRenewMember(member);
+                                        setCommandOpen(false);
+                                        setCommandQuery('');
+                                      }}
+                                      title={t.common.renew}
+                                      className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--accent-cyan-border)] hover:text-[var(--accent-cyan)] transition-colors cursor-pointer"
+                                    >
+                                      <RefreshCw className="h-4 w-4" />
+                                    </button>
+                                  </>
+                                )}
                                 <a
                                   href={waUrl}
                                   target="_blank"
@@ -1107,40 +811,15 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Compact Local / Offline Status Pill */}
-            <div
-              className="hidden 2xl:inline-flex items-center gap-2 rounded-full border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)]"
-              title={t.common.offlineBadge}
-            >
-              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-                <span
-                  className={cn(
-                    'animate-ping absolute inline-flex h-full w-full rounded-full opacity-60',
-                    isOnline ? 'bg-[var(--accent-volt)]' : 'bg-[var(--accent-amber)]'
-                  )}
-                />
-                <span
-                  className={cn(
-                    'relative inline-flex rounded-full h-2.5 w-2.5',
-                    isOnline ? 'bg-[var(--accent-volt)]' : 'bg-[var(--accent-amber)]'
-                  )}
-                />
-              </span>
-              <span className="whitespace-nowrap">
-                {isOnline ? t.common.localReady : t.common.offlineMode}
-              </span>
-            </div>
-
-            {/* Cloud Sync Status Badge + Sync Now Button */}
+            {/* Live Cloudflare D1 Refresh Pill */}
             <CloudSyncBadge
-              status={cloudSyncStatus}
-              pendingCount={pendingSyncCount}
-              lastSyncedAt={cloudSyncMeta.lastSyncedAt}
-              errorCode={cloudSyncMeta.lastErrorCode}
-              errorMessage={cloudSyncMeta.lastError}
+              loading={refreshing}
+              error={loadError}
+              lastLoadedAt={lastLoadedAt}
               lang={lang}
-              t={t}
-              onSyncNow={handleSyncNow}
+              onRefresh={() => {
+                void refreshFromD1();
+              }}
             />
 
             {/* Real Dark / Light Theme Toggle */}
@@ -1191,169 +870,194 @@ export default function App() {
               })}
             </div>
 
-            {/* Compact Role Pill */}
-            {authConfig?.configured && sessionRole && (
+
+
+            {isOwner ? (
               <span
-                className={cn(
-                  'hidden xl:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold whitespace-nowrap',
-                  sessionRole === 'owner'
-                    ? 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
-                    : 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
-                )}
+                className="hidden sm:inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-xs font-extrabold text-[var(--accent-cyan)] whitespace-nowrap"
               >
-                {sessionRole === 'owner' ? (
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                ) : (
-                  <UserCheck className="h-3.5 w-3.5" />
-                )}
-                <span>{sessionRole === 'owner' ? t.auth.roleOwner : t.auth.roleGerant}</span>
+                <Eye className="h-4 w-4 shrink-0" />
+                <span>{lang === 'ar' ? 'مراقبة فقط · المالك' : 'Lecture seule · Propriétaire'}</span>
               </span>
+            ) : (
+              <Button
+                size="sm"
+                className="hidden sm:inline-flex min-h-[42px] h-10.5 px-4 rounded-xl text-sm font-extrabold"
+                onClick={handleOpenAddMember}
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t.common.addMember}</span>
+              </Button>
             )}
 
-            {/* 1-Click Lock Desk / Enable PIN Button */}
             <button
               type="button"
-              onClick={handleLockDesk}
-              title={authConfig?.configured ? t.auth.lockDesk : t.auth.setupPinsCta}
-              aria-label={authConfig?.configured ? t.auth.lockDesk : t.auth.setupPinsCta}
-              className={cn(
-                'inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-extrabold transition-colors cursor-pointer shrink-0',
-                authConfig?.configured
-                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--accent-rose-border)] hover:text-[var(--accent-rose)]'
-                  : 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80'
-              )}
+              onClick={handleLogout}
+              title={lang === 'ar' ? 'خروج' : 'Déconnexion'}
+              aria-label={lang === 'ar' ? 'خروج' : 'Déconnexion'}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 sm:px-3 text-xs font-bold text-[var(--text-secondary)] hover:border-[var(--accent-rose-border)] hover:text-[var(--accent-rose)] transition-colors cursor-pointer shrink-0"
             >
-              <Lock className="h-4 w-4" />
-              <span className="hidden md:inline whitespace-nowrap">
-                {authConfig?.configured ? t.auth.lockDesk : t.auth.setupPinsCta}
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span className="hidden md:inline">
+                {lang === 'ar' ? 'خروج' : 'Déconnexion'}
               </span>
             </button>
-
-            <Button
-              size="sm"
-              className="hidden sm:inline-flex min-h-[42px] h-10.5 px-4 rounded-xl text-sm font-extrabold"
-              onClick={handleOpenAddMember}
-            >
-              <Plus className="h-4 w-4" />
-              <span>{t.common.addMember}</span>
-            </Button>
           </div>
         </header>
 
         {/* Active View Viewport */}
         <main className="no-print pb-mobile-nav flex-1 p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto">
-          {!dbReady ? (
-            <div className="flex items-center justify-center py-24 text-base font-semibold text-[var(--text-muted)]">
-              {t.common.loading}
-            </div>
-          ) : (
-            <>
-              <div className="sm:hidden mb-4">
-                <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
-                  {viewMeta[activeView].title}
-                </h1>
-                <p className="text-sm text-[var(--text-muted)] mt-0.5">{viewMeta[activeView].subtitle}</p>
+          {loadError && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-4 py-3 text-sm text-[var(--accent-rose)]">
+              <div className="flex items-center gap-2 font-bold min-w-0">
+                <AlertTriangle className="h-4.5 w-4.5 shrink-0" />
+                <span className="truncate">
+                  {lang === 'ar'
+                    ? `تعذر الاتصال بـ Cloudflare D1: ${loadError}`
+                    : `Erreur de connexion Cloudflare D1 : ${loadError}`}
+                </span>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void refreshFromD1();
+                }}
+                disabled={refreshing}
+                className="shrink-0 h-8 rounded-lg border-[var(--accent-rose-border)] text-[var(--accent-rose)] hover:bg-[var(--accent-rose)] hover:text-white"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+                <span>{lang === 'ar' ? 'إعادة المحاولة' : 'Réessayer'}</span>
+              </Button>
+            </div>
+          )}
 
-              {activeView === 'dashboard' && (
-                <DashboardView
-                  members={memberSummaries}
-                  payments={rawPayments}
-                  checkins={rawCheckins}
-                  expenses={rawExpenses}
-                  openingFloatMAD={openingFloatMAD}
-                  sportsPlans={sportsPlans}
-                  lang={lang}
-                  t={t}
-                  onAddMember={handleOpenAddMember}
-                  onQuickRenew={handleOpenQuickRenew}
-                  onOpenExpense={() => setExpenseDrawerOpen(true)}
-                  onOpenCloseout={() => setCloseoutDrawerOpen(true)}
-                  onRenew={(m) => setRenewMember(m)}
-                  onOpenMemberDetail={(m) => setDetailMemberId(m.id)}
-                  onNavigateCheckIn={() => handleNavigate('checkin')}
-                  onNavigateMembers={(preset) => handleNavigate('members', preset)}
-                />
-              )}
+          <div className="sm:hidden mb-4">
+            <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
+              {viewMeta[activeView].title}
+            </h1>
+            <p className="text-sm text-[var(--text-muted)] mt-0.5">{viewMeta[activeView].subtitle}</p>
+          </div>
 
-              {activeView === 'members' && (
-                <MembersView
-                  members={memberSummaries}
-                  sportsPlans={sportsPlans}
-                  initialFilterPreset={membersFilterPreset}
-                  lang={lang}
-                  t={t}
-                  onAddMember={handleOpenAddMember}
-                  onRenew={(m) => setRenewMember(m)}
-                  onPrintCard={(m) => setCardMember(m)}
-                  onOpenDetail={(m) => setDetailMemberId(m.id)}
-                />
-              )}
+          {activeView === 'dashboard' && (
+            <DashboardView
+              members={memberSummaries}
+              payments={rawPayments}
+              checkins={rawCheckins}
+              expenses={rawExpenses}
+              openingFloatMAD={openingFloatMAD}
+              sportsPlans={sportsPlans}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onAddMember={handleOpenAddMember}
+              onQuickRenew={handleOpenQuickRenew}
+              onOpenExpense={() => {
+                if (!isOwner) setExpenseDrawerOpen(true);
+              }}
+              onOpenCloseout={() => {
+                if (!isOwner) setCloseoutDrawerOpen(true);
+              }}
+              onRenew={(m) => {
+                if (!isOwner) setRenewMember(m);
+              }}
+              onOpenMemberDetail={(m) => setDetailMemberId(m.id)}
+              onNavigateCheckIn={() => handleNavigate(isOwner ? 'reports' : 'checkin')}
+              onNavigateMembers={(preset) => handleNavigate('members', preset)}
+              onDataChanged={refreshFromD1}
+            />
+          )}
 
-              {activeView === 'checkin' && (
-                <QuickCheckInView
-                  members={memberSummaries}
-                  checkins={rawCheckins}
-                  lang={lang}
-                  t={t}
-                  onRenew={(m) => setRenewMember(m)}
-                />
-              )}
+          {activeView === 'members' && (
+            <MembersView
+              members={memberSummaries}
+              sportsPlans={sportsPlans}
+              initialFilterPreset={membersFilterPreset}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onAddMember={handleOpenAddMember}
+              onRenew={(m) => {
+                if (!isOwner) setRenewMember(m);
+              }}
+              onPrintCard={(m) => setCardMember(m)}
+              onOpenDetail={(m) => setDetailMemberId(m.id)}
+            />
+          )}
 
-              {activeView === 'payments' && (
-                <PaymentsBackupView
-                  members={memberSummaries}
-                  payments={rawPayments}
-                  expenses={rawExpenses}
-                  cashCloseouts={rawCashCloseouts}
-                  sportsPlans={sportsPlans}
-                  lang={lang}
-                  t={t}
-                  userRole={sessionRole ?? 'gerant'}
-                  onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
-                  onOpenRenewForMember={(m) => setRenewMember(m)}
-                  onOpenExpenseDrawer={() => setExpenseDrawerOpen(true)}
-                  onOpenCloseoutDrawer={() => setCloseoutDrawerOpen(true)}
-                  cloudSyncMeta={cloudSyncMeta}
-                  cloudSyncStatus={cloudSyncStatus}
-                  cloudPendingCount={pendingSyncCount}
-                  onSyncNow={handleSyncNow}
-                />
-              )}
+          {activeView === 'checkin' && (
+            <QuickCheckInView
+              members={memberSummaries}
+              checkins={rawCheckins}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onRenew={(m) => {
+                if (!isOwner) setRenewMember(m);
+              }}
+              onDataChanged={refreshFromD1}
+            />
+          )}
 
-              {activeView === 'reports' && isOwner && (
-                <HistoryReportsView
-                  members={memberSummaries}
-                  sportsPlans={sportsPlans}
-                  lang={lang}
-                  t={t}
-                  onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
-                  cloudSnapshot={cloudSnapshot}
-                  cloudLoading={cloudLoading}
-                  hasOwnerPin={Boolean(sessionPins?.ownerPin)}
-                  onRefreshFromCloud={handleRefreshFromCloud}
-                  onAutoRefreshFromCloud={handleAutoRefreshFromCloud}
-                />
-              )}
+          {activeView === 'payments' && (
+            <PaymentsBackupView
+              members={memberSummaries}
+              payments={rawPayments}
+              expenses={rawExpenses}
+              cashCloseouts={rawCashCloseouts}
+              checkins={rawCheckins}
+              openingFloatMAD={openingFloatMAD}
+              sportsPlans={sportsPlans}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
+              onOpenRenewForMember={(m) => {
+                if (!isOwner) setRenewMember(m);
+              }}
+              onOpenExpenseDrawer={() => {
+                if (!isOwner) setExpenseDrawerOpen(true);
+              }}
+              onOpenCloseoutDrawer={() => {
+                if (!isOwner) setCloseoutDrawerOpen(true);
+              }}
+              onDataChanged={refreshFromD1}
+              loading={refreshing}
+              loadError={loadError}
+              lastLoadedAt={lastLoadedAt}
+            />
+          )}
 
-              {activeView === 'settings' && isOwner && (
-                <SportsPlansView
-                  sportsPlans={sportsPlans}
-                  lang={lang}
-                  t={t}
-                  authConfig={authConfig}
-                  onAuthConfigChange={(cfg) => setAuthConfig(cfg)}
-                  onOpenPinSetup={() => setShowPinSetup(true)}
-                  onLockNow={handleLockDesk}
-                  cloudSyncMeta={cloudSyncMeta}
-                  cloudSyncStatus={cloudSyncStatus}
-                  cloudPendingCount={pendingSyncCount}
-                  cloudCloseoutsCount={rawCashCloseouts.length}
-                  cloudTransactionsCount={rawPayments.length + rawExpenses.length}
-                  onSyncNow={handleSyncNow}
-                />
-              )}
-            </>
+          {activeView === 'reports' && (
+            <HistoryReportsView
+              members={memberSummaries}
+              payments={rawPayments}
+              expenses={rawExpenses}
+              cashCloseouts={rawCashCloseouts}
+              checkins={rawCheckins}
+              openingFloatMAD={openingFloatMAD}
+              sportsPlans={sportsPlans}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
+            />
+          )}
+
+          {activeView === 'settings' && (
+            <SportsPlansView
+              sportsPlans={sportsPlans}
+              lang={lang}
+              t={t}
+              readOnly={isOwner}
+              onDataChanged={refreshFromD1}
+              loading={refreshing}
+              loadError={loadError}
+              lastLoadedAt={lastLoadedAt}
+              closeoutsCount={rawCashCloseouts.length}
+              transactionsCount={rawPayments.length + rawExpenses.length}
+            />
           )}
         </main>
       </div>
@@ -1428,50 +1132,62 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* Slide-Over Drawers */}
-      <MemberFormModal
-        open={memberFormOpen}
-        onOpenChange={setMemberFormOpen}
-        editingMember={editingMember}
-        allMembers={rawMembers}
-        sportsPlans={sportsPlans}
-        lang={lang}
-        t={t}
-        onSaved={(savedMember, createdPayment) => {
-          if (createdPayment) {
-            setReceiptState({ payment: createdPayment, member: savedMember });
-          }
-        }}
-      />
+      {/* Slide-Over Drawers (Gerant only) */}
+      {!isOwner && (
+        <>
+          <MemberFormModal
+            open={memberFormOpen}
+            onOpenChange={setMemberFormOpen}
+            editingMember={editingMember}
+            allMembers={rawMembers}
+            sportsPlans={sportsPlans}
+            lang={lang}
+            t={t}
+            onSaved={async (savedMember, createdPayment) => {
+              await refreshFromD1();
+              if (createdPayment) {
+                setReceiptState({ payment: createdPayment, member: savedMember });
+              }
+            }}
+          />
 
-      <RenewModal
-        open={!!renewMember}
-        onOpenChange={(open) => !open && setRenewMember(null)}
-        member={renewMember}
-        sportsPlans={sportsPlans}
-        lang={lang}
-        t={t}
-        onRenewed={(payment, member) => {
-          setReceiptState({ payment, member });
-        }}
-      />
+          <RenewModal
+            open={!!renewMember}
+            onOpenChange={(open) => !open && setRenewMember(null)}
+            member={renewMember}
+            sportsPlans={sportsPlans}
+            lang={lang}
+            t={t}
+            onRenewed={async (payment, member) => {
+              await refreshFromD1();
+              setReceiptState({ payment, member });
+            }}
+          />
 
-      <ExpenseDrawer
-        open={expenseDrawerOpen}
-        onOpenChange={setExpenseDrawerOpen}
-        lang={lang}
-        t={t}
-      />
+          <ExpenseDrawer
+            open={expenseDrawerOpen}
+            onOpenChange={setExpenseDrawerOpen}
+            lang={lang}
+            t={t}
+            onSaved={() => {
+              void refreshFromD1();
+            }}
+          />
 
-      <CashCloseoutDrawer
-        open={closeoutDrawerOpen}
-        onOpenChange={setCloseoutDrawerOpen}
-        openingFloatMAD={openingFloatMAD}
-        cashPaymentsTodayMAD={cashPaymentsTodayMAD}
-        expensesTodayMAD={expensesTodayMAD}
-        lang={lang}
-        t={t}
-      />
+          <CashCloseoutDrawer
+            open={closeoutDrawerOpen}
+            onOpenChange={setCloseoutDrawerOpen}
+            openingFloatMAD={openingFloatMAD}
+            cashPaymentsTodayMAD={cashPaymentsTodayMAD}
+            expensesTodayMAD={expensesTodayMAD}
+            lang={lang}
+            t={t}
+            onClosed={() => {
+              void refreshFromD1();
+            }}
+          />
+        </>
+      )}
 
       {/* Detail / Print Modals */}
       <MemberDetailModal
@@ -1483,14 +1199,18 @@ export default function App() {
         sportsPlans={sportsPlans}
         lang={lang}
         t={t}
-        userRole={sessionRole ?? 'gerant'}
+        readOnly={isOwner}
         onEdit={(m) => {
+          if (isOwner) return;
           setEditingMember(m);
           setMemberFormOpen(true);
         }}
-        onRenew={(m) => setRenewMember(m)}
+        onRenew={(m) => {
+          if (!isOwner) setRenewMember(m);
+        }}
         onPrintCard={(m) => setCardMember(m)}
         onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
+        onDeleted={refreshFromD1}
       />
 
       <ReceiptModal
@@ -1511,24 +1231,8 @@ export default function App() {
         t={t}
       />
 
-      <CloudSyncPinDialog
-        open={pinDialogState.open}
-        mode={pinDialogState.mode}
-        firstRegistration={pinDialogState.forceFirstReg || !cloudSyncMeta.gymRegistered}
-        busy={cloudSyncing || cloudLoading}
-        t={t}
-        onOpenChange={(open) => {
-          if (!open) resolveOwnerPinPrompt(null);
-          setPinDialogState((prev) => ({
-            ...prev,
-            open,
-            pendingRange: open ? prev.pendingRange : null,
-          }));
-        }}
-        onSubmit={handlePinDialogSubmit}
-      />
 
-      <OfflineIndicator t={t} />
+
       <Toaster
         theme={theme}
         richColors

@@ -20,7 +20,7 @@ import {
   isToday,
   normalizePhoneForCompare,
 } from '@/lib/business-logic';
-import { logCheckInWithGuard } from '@/lib/db';
+import { saveCheckInWithGuardToD1 } from '@/lib/d1-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,7 +41,9 @@ interface QuickCheckInViewProps {
   checkins: CheckIn[];
   lang: Language;
   t: Translations;
+  readOnly?: boolean;
   onRenew: (member: MemberWithSummary) => void;
+  onDataChanged: () => Promise<void>;
 }
 
 interface BannerState {
@@ -55,7 +57,9 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
   checkins,
   lang,
   t,
+  readOnly = false,
   onRenew,
+  onDataChanged,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -92,12 +96,16 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
 
   const handleCheckIn = useCallback(
     async (member: MemberWithSummary) => {
+      if (readOnly) return;
       setBusyId(member.id);
       try {
         const sportName = getSportDisplayName(member.sportPlan, lang);
         const isExpiredOrNone =
           member.computedStatus === 'expired' || member.computedStatus === 'none';
-        const result = await logCheckInWithGuard(member, sportName, isExpiredOrNone);
+        const result = await saveCheckInWithGuardToD1(member, checkins, sportName, isExpiredOrNone);
+        if (result.ok) {
+          await onDataChanged();
+        }
 
         if (!result.ok && result.reason === 'duplicate_cooldown') {
           const mins = result.minutesSinceLast ?? 1;
@@ -123,11 +131,13 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
 
         setQuery('');
         setTimeout(() => inputRef.current?.focus(), 60);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : (lang === 'ar' ? 'خطأ في الحفظ' : 'Erreur serveur'));
       } finally {
         setBusyId(null);
       }
     },
-    [lang, t]
+    [readOnly, lang, t, checkins, onDataChanged]
   );
 
   const handleQrDecoded = useCallback(
@@ -172,15 +182,21 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
             </h2>
             <p className="text-sm text-[var(--text-muted)] mt-0.5">{t.checkin.scannerHint}</p>
           </div>
-          <Button
-            type="button"
-            variant="cyan"
-            size="lg"
-            onClick={() => setScannerOpen(true)}
-          >
-            <Camera className="h-5 w-5" />
-            <span>{t.checkin.openCameraQr}</span>
-          </Button>
+          {!readOnly ? (
+            <Button
+              type="button"
+              variant="cyan"
+              size="lg"
+              onClick={() => setScannerOpen(true)}
+            >
+              <Camera className="h-5 w-5" />
+              <span>{t.checkin.openCameraQr}</span>
+            </Button>
+          ) : (
+            <span className="inline-flex items-center rounded-lg border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] px-3 py-1 text-xs font-extrabold text-[var(--accent-cyan)]">
+              {lang === 'ar' ? 'قراءة فقط' : 'Lecture seule'}
+            </span>
+          )}
         </div>
 
         <form onSubmit={handleFormSubmit} className="relative">
@@ -304,21 +320,23 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
                     </div>
                   </div>
 
-                  <Button
-                    size="lg"
-                    onClick={() => handleCheckIn(member)}
-                    disabled={busyId === member.id}
-                    variant={
-                      member.computedStatus === 'active'
-                        ? 'default'
-                        : member.computedStatus === 'expiring'
-                          ? 'warning'
-                          : 'destructive'
-                    }
-                  >
-                    <UserCheck className="h-5 w-5" />
-                    <span>{t.checkin.checkInBtn}</span>
-                  </Button>
+                  {!readOnly && (
+                    <Button
+                      size="lg"
+                      onClick={() => handleCheckIn(member)}
+                      disabled={busyId === member.id}
+                      variant={
+                        member.computedStatus === 'active'
+                          ? 'default'
+                          : member.computedStatus === 'expiring'
+                            ? 'warning'
+                            : 'destructive'
+                      }
+                    >
+                      <UserCheck className="h-5 w-5" />
+                      <span>{t.checkin.checkInBtn}</span>
+                    </Button>
+                  )}
                 </div>
               );
             })}
@@ -464,16 +482,18 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
                   <Button variant="ghost" onClick={() => setAlertMember(null)}>
                     {t.checkin.dismiss}
                   </Button>
-                  <Button
-                    onClick={() => {
-                      const target = alertMember;
-                      setAlertMember(null);
-                      onRenew(target);
-                    }}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span>{t.common.renewNow}</span>
-                  </Button>
+                  {!readOnly && (
+                    <Button
+                      onClick={() => {
+                        const target = alertMember;
+                        setAlertMember(null);
+                        onRenew(target);
+                      }}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      <span>{t.common.renewNow}</span>
+                    </Button>
+                  )}
                 </div>
               </DialogFooter>
             </>

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Database,
   Dumbbell,
   Pencil,
   Plus,
@@ -11,10 +10,7 @@ import { toast } from 'sonner';
 import type {
   AgeGroup,
   BadgeColor,
-  CloudSyncMeta,
-  CloudSyncStatus,
   Language,
-  LocalAuthConfig,
   SportPlan,
 } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
@@ -25,7 +21,11 @@ import {
   formatMAD,
   getPriceForDuration,
 } from '@/lib/business-logic';
-import { DEFAULT_SPORTS_PLANS, db, seedDemoData } from '@/lib/db';
+import {
+  DEFAULT_SPORTS_PLANS,
+  deleteSportPlanFromD1,
+  saveSportPlanToD1,
+} from '@/lib/d1-api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,23 +40,19 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AgeBadge } from '@/components/shared/StatusText';
-import { PinSecurityCard } from '@/components/settings/PinSecurityCard';
-import { CloudSyncSettingsCard } from '@/components/shared/CloudSyncBadge';
+import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
 
 interface SportsPlansViewProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  authConfig?: LocalAuthConfig | null;
-  onAuthConfigChange?: (config: LocalAuthConfig) => void;
-  onOpenPinSetup?: () => void;
-  onLockNow?: () => void;
-  cloudSyncMeta?: CloudSyncMeta;
-  cloudSyncStatus?: CloudSyncStatus;
-  cloudPendingCount?: number;
-  cloudCloseoutsCount?: number;
-  cloudTransactionsCount?: number;
-  onSyncNow?: () => void;
+  readOnly?: boolean;
+  onDataChanged: () => Promise<void>;
+  loading?: boolean;
+  loadError?: string | null;
+  lastLoadedAt?: string | null;
+  closeoutsCount?: number;
+  transactionsCount?: number;
 }
 
 const TOP_BORDER_BY_COLOR: Record<BadgeColor, string> = {
@@ -86,35 +82,19 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
   sportsPlans,
   lang,
   t,
-  authConfig = null,
-  onAuthConfigChange,
-  onOpenPinSetup,
-  onLockNow,
-  cloudSyncMeta,
-  cloudSyncStatus = 'offline',
-  cloudPendingCount = 0,
-  cloudCloseoutsCount = 0,
-  cloudTransactionsCount = 0,
-  onSyncNow,
+  readOnly = false,
+  onDataChanged,
+  loading = false,
+  loadError = null,
+  lastLoadedAt = null,
+  closeoutsCount = 0,
+  transactionsCount = 0,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SportPlan | null>(null);
   const [form, setForm] = useState<Omit<SportPlan, 'id'>>(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState<SportPlan | null>(null);
   const [saving, setSaving] = useState(false);
-  const [demoConfirmOpen, setDemoConfirmOpen] = useState(false);
-  const [loadingDemo, setLoadingDemo] = useState(false);
-
-  const handleLoadDemoData = async () => {
-    setLoadingDemo(true);
-    try {
-      await seedDemoData();
-      setDemoConfirmOpen(false);
-      toast.success(t.payments.loadDemoSuccessToast);
-    } finally {
-      setLoadingDemo(false);
-    }
-  };
 
   const openAdd = () => {
     setEditingPlan(null);
@@ -156,13 +136,16 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
       };
 
       if (editingPlan?.id) {
-        await db.sportsPlans.update(editingPlan.id, cleaned);
+        await saveSportPlanToD1({ ...cleaned, id: editingPlan.id });
         toast.success(t.settings.savedToast);
       } else {
-        await db.sportsPlans.add(cleaned);
+        await saveSportPlanToD1(cleaned);
         toast.success(t.settings.createdToast);
       }
+      await onDataChanged();
       setModalOpen(false);
+    } catch {
+      toast.error(lang === 'ar' ? 'خطأ أثناء الحفظ' : 'Erreur lors de la sauvegarde');
     } finally {
       setSaving(false);
     }
@@ -170,8 +153,13 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
 
   const handleToggleActive = async (plan: SportPlan) => {
     if (!plan.id) return;
-    await db.sportsPlans.update(plan.id, { isActive: !plan.isActive });
-    toast.success(t.settings.savedToast);
+    try {
+      await saveSportPlanToD1({ ...plan, isActive: !plan.isActive });
+      await onDataChanged();
+      toast.success(t.settings.savedToast);
+    } catch {
+      toast.error(lang === 'ar' ? 'تعذر التحديث' : 'Erreur de mise à jour');
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -181,14 +169,26 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
       setDeleteTarget(null);
       return;
     }
-    await db.sportsPlans.delete(deleteTarget.id);
-    toast.success(t.settings.deletedToast);
-    setDeleteTarget(null);
+    try {
+      await deleteSportPlanFromD1(deleteTarget.id);
+      await onDataChanged();
+      toast.success(t.settings.deletedToast);
+      setDeleteTarget(null);
+    } catch {
+      toast.error(lang === 'ar' ? 'تعذر الحذف' : 'Erreur de suppression');
+    }
   };
 
   const handleRestoreDefaults = async () => {
-    await db.sportsPlans.bulkAdd(DEFAULT_SPORTS_PLANS);
-    toast.success(t.settings.restoreDefaultsToast);
+    try {
+      for (const sp of DEFAULT_SPORTS_PLANS) {
+        await saveSportPlanToD1(sp);
+      }
+      await onDataChanged();
+      toast.success(t.settings.restoreDefaultsToast);
+    } catch {
+      toast.error(lang === 'ar' ? 'تعذر استعادة الأثمنة' : 'Erreur de restauration');
+    }
   };
 
   const priceFields: Array<{
@@ -211,59 +211,18 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Owner-Only Local Security & PIN Management */}
-      {onAuthConfigChange && onOpenPinSetup && onLockNow && (
-        <PinSecurityCard
-          authConfig={authConfig}
-          lang={lang}
-          t={t}
-          onConfigChange={onAuthConfigChange}
-          onOpenPinSetup={onOpenPinSetup}
-          onLockNow={onLockNow}
-        />
-      )}
-
-      {/* Cloudflare D1 Cloud Sync Card */}
-      {cloudSyncMeta && onSyncNow && (
-        <CloudSyncSettingsCard
-          meta={cloudSyncMeta}
-          status={cloudSyncStatus}
-          pendingCount={cloudPendingCount}
-          closeoutsCount={cloudCloseoutsCount}
-          transactionsCount={cloudTransactionsCount}
-          lang={lang}
-          t={t}
-          onSyncNow={onSyncNow}
-        />
-      )}
-
-      {/* Manual-Only Demo Data Loader Card */}
-      <Card className="border-[var(--border-line)]">
-        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
-              <Database className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-base font-extrabold text-[var(--text-primary)]">
-                {t.payments.demoSectionTitle}
-              </h3>
-              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
-                {t.payments.demoSectionBody}
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setDemoConfirmOpen(true)}
-            className="shrink-0 h-10 rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)] font-extrabold"
-          >
-            <RotateCcw className="h-4 w-4" />
-            <span>{t.payments.loadDemoBtn}</span>
-          </Button>
-        </CardContent>
-      </Card>
+      {/* Cloudflare D1 Direct Database Status Card */}
+      <D1StatusCard
+        loading={loading}
+        error={loadError}
+        lastLoadedAt={lastLoadedAt}
+        closeoutsCount={closeoutsCount}
+        transactionsCount={transactionsCount}
+        lang={lang}
+        onRefresh={() => {
+          void onDataChanged();
+        }}
+      />
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -274,18 +233,24 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
           <span className="font-bold">{t.settings.title}</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {sportsPlans.length === 0 && (
-            <Button variant="outline" onClick={handleRestoreDefaults}>
-              <RotateCcw className="h-4 w-4" />
-              <span>{t.settings.restoreDefaultsBtn}</span>
+        {!readOnly ? (
+          <div className="flex items-center gap-2">
+            {sportsPlans.length === 0 && (
+              <Button variant="outline" onClick={handleRestoreDefaults}>
+                <RotateCcw className="h-4 w-4" />
+                <span>{t.settings.restoreDefaultsBtn}</span>
+              </Button>
+            )}
+            <Button size="lg" onClick={openAdd}>
+              <Plus className="h-4.5 w-4.5" />
+              <span>{t.settings.addSportBtn}</span>
             </Button>
-          )}
-          <Button size="lg" onClick={openAdd}>
-            <Plus className="h-4.5 w-4.5" />
-            <span>{t.settings.addSportBtn}</span>
-          </Button>
-        </div>
+          </div>
+        ) : (
+          <span className="inline-flex items-center rounded-lg border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] px-3 py-1 text-xs font-extrabold text-[var(--accent-cyan)]">
+            {lang === 'ar' ? 'قراءة فقط' : 'Lecture seule'}
+          </span>
+        )}
       </div>
 
       {/* Cards Grid */}
@@ -295,10 +260,12 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
           <p className="text-base font-bold text-[var(--text-secondary)]">
             {t.settings.emptyTitle}
           </p>
-          <Button onClick={handleRestoreDefaults}>
-            <RotateCcw className="h-4 w-4" />
-            <span>{t.settings.restoreDefaultsBtn}</span>
-          </Button>
+          {!readOnly && (
+            <Button onClick={handleRestoreDefaults}>
+              <RotateCcw className="h-4 w-4" />
+              <span>{t.settings.restoreDefaultsBtn}</span>
+            </Button>
+          )}
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -331,42 +298,56 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           <AgeBadge ageGroup={plan.category} t={t} />
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(plan)}
-                            className={`rounded-md border px-2.5 py-0.5 text-xs font-bold cursor-pointer transition-colors ${
-                              plan.isActive
-                                ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
-                                : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-strong)]'
-                            }`}
-                          >
-                            {plan.isActive ? t.common.active : t.common.inactive}
-                          </button>
+                          {readOnly ? (
+                            <span
+                              className={`rounded-md border px-2.5 py-0.5 text-xs font-bold ${
+                                plan.isActive
+                                  ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
+                                  : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-strong)]'
+                              }`}
+                            >
+                              {plan.isActive ? t.common.active : t.common.inactive}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleActive(plan)}
+                              className={`rounded-md border px-2.5 py-0.5 text-xs font-bold cursor-pointer transition-colors ${
+                                plan.isActive
+                                  ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
+                                  : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-strong)]'
+                              }`}
+                            >
+                              {plan.isActive ? t.common.active : t.common.inactive}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEdit(plan)}
-                        title={t.common.edit}
-                        aria-label={t.common.edit}
-                      >
-                        <Pencil className="h-4.5 w-4.5 text-[var(--accent-cyan)]" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => setDeleteTarget(plan)}
-                        title={t.common.delete}
-                        aria-label={t.common.delete}
-                        className="hover:bg-[var(--accent-rose-soft)]"
-                      >
-                        <Trash2 className="h-4.5 w-4.5 text-[var(--accent-rose)]" />
-                      </Button>
-                    </div>
+                    {!readOnly && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEdit(plan)}
+                          title={t.common.edit}
+                          aria-label={t.common.edit}
+                        >
+                          <Pencil className="h-4.5 w-4.5 text-[var(--accent-cyan)]" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setDeleteTarget(plan)}
+                          title={t.common.delete}
+                          aria-label={t.common.delete}
+                          className="hover:bg-[var(--accent-rose-soft)]"
+                        >
+                          <Trash2 className="h-4.5 w-4.5 text-[var(--accent-rose)]" />
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   {/* 5-Duration Price Grid */}
@@ -537,24 +518,6 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
             </Button>
             <Button variant="destructive" onClick={handleConfirmDelete}>
               {t.common.delete}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {/* Confirm Load Demo Data */}
-      <Dialog open={demoConfirmOpen} onOpenChange={setDemoConfirmOpen}>
-        <DialogContent className="no-print max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t.payments.loadDemoBtn}</DialogTitle>
-            <DialogDescription>{t.payments.demoSectionBody}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDemoConfirmOpen(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button onClick={handleLoadDemoData} disabled={loadingDemo}>
-              <RotateCcw className="h-4 w-4" />
-              <span>{loadingDemo ? t.common.loading : t.payments.loadDemoBtn}</span>
             </Button>
           </DialogFooter>
         </DialogContent>

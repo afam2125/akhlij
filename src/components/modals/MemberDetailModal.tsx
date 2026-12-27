@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Lock,
   MessageCircle,
   Pencil,
   QrCode,
@@ -15,7 +14,6 @@ import type {
   MemberWithSummary,
   Payment,
   SportPlan,
-  UserRole,
 } from '@/types/gym';
 import { formatRemainingLabel, type Translations } from '@/lib/i18n';
 import {
@@ -25,7 +23,7 @@ import {
   formatMAD,
   getSportDisplayName,
 } from '@/lib/business-logic';
-import { db } from '@/lib/db';
+import { deleteMemberFromD1, deletePaymentFromD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -47,11 +45,12 @@ interface MemberDetailModalProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  userRole?: UserRole;
+  readOnly?: boolean;
   onEdit: (member: MemberWithSummary) => void;
   onRenew: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
+  onDeleted?: () => Promise<void>;
 }
 
 export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
@@ -63,14 +62,14 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   sportsPlans,
   lang,
   t,
-  userRole = 'owner',
+  readOnly = false,
   onEdit,
   onRenew,
   onPrintCard,
   onPrintReceipt,
+  onDeleted,
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const isOwner = userRole === 'owner';
 
   if (!member) return null;
 
@@ -103,16 +102,15 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   );
 
   const handleDelete = async () => {
-    if (!isOwner) return;
     try {
-      await db.transaction('rw', [db.members, db.payments, db.checkins], async () => {
-        await db.payments.where('memberId').equals(member.id).delete();
-        await db.checkins.where('memberId').equals(member.id).delete();
-        await db.members.delete(member.id);
-      });
+      await Promise.all(
+        memberPayments.map((p) => deletePaymentFromD1(p.cloudId ?? p.id!))
+      );
+      await deleteMemberFromD1(member.id);
       toast.success(t.members.deletedToast);
       setConfirmDelete(false);
       onOpenChange(false);
+      await onDeleted?.();
     } catch {
       toast.error(lang === 'ar' ? 'تعذر حذف المنخرط' : 'Impossible de supprimer');
     }
@@ -174,10 +172,12 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button size="sm" onClick={() => onRenew(member)}>
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>{t.common.renew}</span>
-            </Button>
+            {!readOnly && (
+              <Button size="sm" onClick={() => onRenew(member)}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>{t.common.renew}</span>
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => onPrintCard(member)}>
               <QrCode className="h-3.5 w-3.5" />
               <span>{t.common.qrCard}</span>
@@ -190,10 +190,12 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 </a>
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => onEdit(member)}>
-              <Pencil className="h-3.5 w-3.5" />
-              <span>{t.common.edit}</span>
-            </Button>
+            {!readOnly && (
+              <Button variant="outline" size="sm" onClick={() => onEdit(member)}>
+                <Pencil className="h-3.5 w-3.5" />
+                <span>{t.common.edit}</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -311,12 +313,8 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
         {/* Delete Guard */}
         <div className="pt-3 border-t border-[var(--border-line)]">
-          {!isOwner ? (
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--text-muted)]">
-                <Lock className="h-3.5 w-3.5" />
-                <span>{t.auth.ownerOnlyHint}</span>
-              </span>
+          {readOnly ? (
+            <div className="flex items-center justify-end">
               <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                 {t.common.close}
               </Button>

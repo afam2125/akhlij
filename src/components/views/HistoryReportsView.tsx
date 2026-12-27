@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowDownLeft,
@@ -7,10 +6,10 @@ import {
   BarChart3,
   Calendar,
   CheckCircle2,
-  Cloud,
-  CloudDownload,
+  Clock,
   Database,
   Download,
+  Eye,
   FileSpreadsheet,
   Receipt,
   Scale,
@@ -18,6 +17,8 @@ import {
   TrendingDown,
   TrendingUp,
   UserCheck,
+  Users,
+  UserX,
   Wallet,
 } from 'lucide-react';
 import {
@@ -34,7 +35,6 @@ import { toast } from 'sonner';
 import type {
   CashCloseout,
   CheckIn,
-  CloudSyncSnapshot,
   Expense,
   Language,
   MemberWithSummary,
@@ -53,14 +53,13 @@ import {
   parseLocalDate,
   todayISO,
 } from '@/lib/business-logic';
-import { createFullBackupPayload, db } from '@/lib/db';
+import { buildBackupPayloadFromState } from '@/lib/d1-api';
 import { downloadCsv, downloadJson, cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
-import { CloudReportPanel } from '@/components/reports/CloudReportPanel';
 
 type DatePreset =
   | 'today'
@@ -75,15 +74,16 @@ type ReportTab = 'closeouts' | 'ledger' | 'checkins';
 
 interface HistoryReportsViewProps {
   members: MemberWithSummary[];
+  payments: Payment[];
+  expenses: Expense[];
+  cashCloseouts: CashCloseout[];
+  checkins: CheckIn[];
+  openingFloatMAD: number;
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
+  readOnly?: boolean;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
-  cloudSnapshot?: CloudSyncSnapshot | null;
-  cloudLoading?: boolean;
-  hasOwnerPin?: boolean;
-  onRefreshFromCloud?: (fromDate: string, toDate: string) => void;
-  onAutoRefreshFromCloud?: (fromDate: string, toDate: string) => void;
 }
 
 function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
@@ -126,15 +126,16 @@ function isoToLocalDate(iso: string): string {
 
 export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   members,
+  payments,
+  expenses,
+  cashCloseouts,
+  checkins,
+  openingFloatMAD,
   sportsPlans,
   lang,
   t,
+  readOnly = false,
   onPrintReceipt,
-  cloudSnapshot = null,
-  cloudLoading = false,
-  hasOwnerPin = false,
-  onRefreshFromCloud,
-  onAutoRefreshFromCloud,
 }) => {
   const initialRange = getPresetRange('thisMonth');
   const [preset, setPreset] = useState<DatePreset>('thisMonth');
@@ -142,96 +143,38 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   const [endDate, setEndDate] = useState<string>(initialRange.end);
   const [activeTab, setActiveTab] = useState<ReportTab>('closeouts');
   const [checkinQuery, setCheckinQuery] = useState('');
-  const [viewSource, setViewSource] = useState<'local' | 'cloud'>('local');
-  const lastCloudTabRef = useRef<'local' | 'cloud'>('local');
 
   // Keep valid chronological range
   const safeStart = startDate <= endDate ? startDate : endDate;
   const safeEnd = startDate <= endDate ? endDate : startDate;
 
-  // Auto-pull when opening Cloud (Live Mobile) tab, and every 60s while tab is visible
-  useEffect(() => {
-    const justOpenedCloud = viewSource === 'cloud' && lastCloudTabRef.current !== 'cloud';
-    lastCloudTabRef.current = viewSource;
-
-    if (viewSource !== 'cloud') return;
-
-    if (justOpenedCloud) {
-      if (hasOwnerPin && onAutoRefreshFromCloud) {
-        onAutoRefreshFromCloud(safeStart, safeEnd);
-      } else if (onRefreshFromCloud && !hasOwnerPin) {
-        onRefreshFromCloud(safeStart, safeEnd);
-      }
-    }
-
-    if (!hasOwnerPin || !onAutoRefreshFromCloud) return;
-
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && navigator.onLine) {
-        onAutoRefreshFromCloud(safeStart, safeEnd);
-      }
-    }, 60_000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [viewSource, hasOwnerPin, safeStart, safeEnd, onAutoRefreshFromCloud, onRefreshFromCloud]);
-
-  // Widened UTC-buffered bounds for ISO timestamp indexes (guarantees zero midnight timezone loss)
-  const isoQueryMin = useMemo(() => `${addDays(safeStart, -1)}T00:00:00.000Z`, [safeStart]);
-  const isoQueryMax = useMemo(() => `${addDays(safeEnd, 1)}T23:59:59.999Z`, [safeEnd]);
-
-  // Efficient live Dexie.js indexed range queries
-  const periodPayments = useLiveQuery(
-    async (): Promise<Payment[]> => {
-      const rows = await db.payments
-        .where('paidAt')
-        .between(isoQueryMin, isoQueryMax, true, true)
-        .toArray();
-      return rows.filter((p) => {
+  // Filter live D1 data directly in memory for the selected period
+  const periodPayments = useMemo(
+    () =>
+      payments.filter((p) => {
         const localDay = isoToLocalDate(p.paidAt);
         return localDay >= safeStart && localDay <= safeEnd;
-      });
-    },
-    [isoQueryMin, isoQueryMax, safeStart, safeEnd],
-    []
+      }),
+    [payments, safeStart, safeEnd]
   );
 
-  const periodExpenses = useLiveQuery(
-    async (): Promise<Expense[]> => {
-      return db.expenses
-        .where('date')
-        .between(safeStart, safeEnd, true, true)
-        .toArray();
-    },
-    [safeStart, safeEnd],
-    []
+  const periodExpenses = useMemo(
+    () => expenses.filter((e) => e.date >= safeStart && e.date <= safeEnd),
+    [expenses, safeStart, safeEnd]
   );
 
-  const periodCloseouts = useLiveQuery(
-    async (): Promise<CashCloseout[]> => {
-      return db.cashCloseouts
-        .where('date')
-        .between(safeStart, safeEnd, true, true)
-        .toArray();
-    },
-    [safeStart, safeEnd],
-    []
+  const periodCloseouts = useMemo(
+    () => cashCloseouts.filter((c) => c.date >= safeStart && c.date <= safeEnd),
+    [cashCloseouts, safeStart, safeEnd]
   );
 
-  const periodCheckins = useLiveQuery(
-    async (): Promise<CheckIn[]> => {
-      const rows = await db.checkins
-        .where('checkedInAt')
-        .between(isoQueryMin, isoQueryMax, true, true)
-        .toArray();
-      return rows.filter((c) => {
+  const periodCheckins = useMemo(
+    () =>
+      checkins.filter((c) => {
         const localDay = isoToLocalDate(c.checkedInAt);
         return localDay >= safeStart && localDay <= safeEnd;
-      });
-    },
-    [isoQueryMin, isoQueryMax, safeStart, safeEnd],
-    []
+      }),
+    [checkins, safeStart, safeEnd]
   );
 
   const memberMap = useMemo(() => {
@@ -276,6 +219,20 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       : cumulativeVariance < -20
         ? 'shortage'
         : 'amber';
+
+  // Member health breakdown (Active vs. Expiring vs. Expired/None)
+  const memberStats = useMemo(() => {
+    const active = members.filter((m) => m.computedStatus === 'active').length;
+    const expiring = members.filter((m) => m.computedStatus === 'expiring').length;
+    const expired = members.filter(
+      (m) => m.computedStatus === 'expired' || m.computedStatus === 'none'
+    ).length;
+    const total = members.length;
+    const activePct = total > 0 ? Math.round((active / total) * 100) : 0;
+    const expiringPct = total > 0 ? Math.round((expiring / total) * 100) : 0;
+    const expiredPct = total > 0 ? Math.max(0, 100 - activePct - expiringPct) : 0;
+    return { active, expiring, expired, total, activePct, expiringPct, expiredPct };
+  }, [members]);
 
   // Chart granularity: daily for <= 31 days, monthly for > 31 days
   const rangeSpanDays = Math.max(0, diffDaysFromDate(safeEnd, safeStart)) + 1;
@@ -413,7 +370,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         kind: 'in',
         timestamp: p.paidAt,
         dateISO: isoToLocalDate(p.paidAt),
-        description: member?.fullName ?? `#${p.memberId}`,
+        description: member?.fullName ?? (p.notes?.trim() || `#${p.memberId}`),
         sublabel: `${member?.memberCode ? member.memberCode + ' · ' : ''}${t.methods[p.paymentMethod]}`,
         categoryLabel: getSportDisplayName(sp, lang),
         colorBadge: sp?.colorBadge ?? 'emerald',
@@ -460,9 +417,6 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       const range = getPresetRange(nextPreset);
       setStartDate(range.start);
       setEndDate(range.end);
-      if (viewSource === 'cloud' && hasOwnerPin && onAutoRefreshFromCloud) {
-        onAutoRefreshFromCloud(range.start, range.end);
-      }
     }
   };
 
@@ -631,18 +585,26 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
   const handleExportCsv = () => exportCsvForTab(activeTab);
 
-  const handleExportJsonBackup = async () => {
-    const payload = await createFullBackupPayload();
+  const handleExportJsonBackup = () => {
+    const payload = buildBackupPayloadFromState({
+      sportsPlans,
+      members,
+      payments,
+      checkins,
+      expenses,
+      cashCloseouts,
+      openingFloatMAD,
+    });
     downloadJson(`salle-akhlij-backup-${todayISO()}.json`, payload);
     toast.success(t.reports.jsonExportedToast);
   };
 
   const presetItems: Array<{ key: DatePreset; label: string }> = [
-    { key: 'today', label: t.reports.presetToday },
+    { key: 'today', label: lang === 'ar' ? 'يومي' : 'Journalier' },
+    { key: 'thisMonth', label: lang === 'ar' ? 'شهري' : 'Mensuel' },
+    { key: 'thisYear', label: lang === 'ar' ? 'سنوي' : 'Annuel' },
     { key: '7days', label: t.reports.preset7Days },
-    { key: 'thisMonth', label: t.reports.presetThisMonth },
     { key: 'lastMonth', label: t.reports.presetLastMonth },
-    { key: 'thisYear', label: t.reports.presetThisYear },
     { key: 'all', label: lang === 'ar' ? 'عرض الكل' : 'Voir tout' },
     { key: 'custom', label: t.reports.presetCustom },
   ];
@@ -691,6 +653,12 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
           {/* Export CSV + Full JSON Backup */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {readOnly && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] px-2.5 py-1 text-xs font-extrabold text-[var(--accent-cyan)]">
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'قراءة فقط' : 'Lecture seule'}</span>
+              </span>
+            )}
             <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-[var(--text-muted)] me-1">
               <Calendar className="h-4 w-4 text-[var(--accent-cyan)]" />
               <span className="font-num tabular-nums">
@@ -715,52 +683,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </div>
         </div>
 
-        {/* Owner Data Source Toggle (Local PC vs Cloud D1 Mobile View) */}
-        {onRefreshFromCloud && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[var(--border-line)]">
-            <div className="inline-flex items-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewSource('local')}
-                className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
-                  viewSource === 'local'
-                    ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                )}
-              >
-                {t.cloudSync.sourceLocal}
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewSource('cloud')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
-                  viewSource === 'cloud'
-                    ? 'bg-[var(--accent-cyan)] text-[#090D14]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                )}
-              >
-                <Cloud className="h-3.5 w-3.5" />
-                <span>{t.cloudSync.sourceCloud}</span>
-              </button>
-            </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={cloudLoading}
-              onClick={() => {
-                setViewSource('cloud');
-                onRefreshFromCloud(safeStart, safeEnd);
-              }}
-              className="min-h-[38px] rounded-xl border-[var(--accent-cyan-border)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan-soft)]"
-            >
-              <CloudDownload className={cn('h-4 w-4', cloudLoading && 'animate-pulse')} />
-              <span>{cloudLoading ? t.cloudSync.statusSyncing : t.cloudSync.refreshCloudBtn}</span>
-            </Button>
-          </div>
-        )}
 
         {/* Custom Range Date Inputs */}
         {preset === 'custom' && (
@@ -801,18 +724,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         )}
       </Card>
 
-      {viewSource === 'cloud' && onRefreshFromCloud ? (
-        <CloudReportPanel
-          snapshot={cloudSnapshot}
-          loading={cloudLoading}
-          fromDate={safeStart}
-          toDate={safeEnd}
-          lang={lang}
-          t={t}
-          onRefresh={() => onRefreshFromCloud(safeStart, safeEnd)}
-        />
-      ) : (
-        <>
+
       {/* KPI Bento Row (4 Clean Cards) */}
       <motion.div
         initial={{ opacity: 0, y: 6 }}
@@ -938,6 +850,72 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </p>
         </Card>
       </motion.div>
+
+      {/* Active vs. Expiring / Expired Members Summary Strip */}
+      <Card className="p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-line)] text-[var(--accent-cyan)]">
+              <Users className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h3 className="text-sm font-extrabold text-[var(--text-primary)]">
+                {lang === 'ar' ? 'وضعية المنخرطين' : 'État des adhérents'}
+              </h3>
+              <p className="text-xs text-[var(--text-muted)]">
+                {lang === 'ar'
+                  ? `إجمالي المسجلين: ${memberStats.total}`
+                  : `Total enregistrés : ${memberStats.total}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] px-3 py-1.5 text-xs font-extrabold text-[var(--accent-volt)]">
+              <UserCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.status.active}</span>
+              <span className="font-num tabular-nums text-sm">{memberStats.active}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-3 py-1.5 text-xs font-extrabold text-[var(--accent-amber)]">
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.status.expiring}</span>
+              <span className="font-num tabular-nums text-sm">{memberStats.expiring}</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3 py-1.5 text-xs font-extrabold text-[var(--accent-rose)]">
+              <UserX className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.status.expired}</span>
+              <span className="font-num tabular-nums text-sm">{memberStats.expired}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Proportional Status Bar */}
+        {memberStats.total > 0 && (
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-input)] border border-[var(--border-line)]">
+            {memberStats.activePct > 0 && (
+              <div
+                style={{ width: `${memberStats.activePct}%` }}
+                className="h-full bg-[var(--accent-volt)] transition-all duration-300"
+                title={`${t.status.active}: ${memberStats.activePct}%`}
+              />
+            )}
+            {memberStats.expiringPct > 0 && (
+              <div
+                style={{ width: `${memberStats.expiringPct}%` }}
+                className="h-full bg-[var(--accent-amber)] transition-all duration-300"
+                title={`${t.status.expiring}: ${memberStats.expiringPct}%`}
+              />
+            )}
+            {memberStats.expiredPct > 0 && (
+              <div
+                style={{ width: `${memberStats.expiredPct}%` }}
+                className="h-full bg-[var(--accent-rose)] transition-all duration-300"
+                title={`${t.status.expired}: ${memberStats.expiredPct}%`}
+              />
+            )}
+          </div>
+        )}
+      </Card>
 
       {/* Revenue vs Expenses Responsive Bar Chart */}
       <Card className="overflow-hidden">
@@ -1367,8 +1345,6 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </Card>
         )}
       </div>
-        </>
-      )}
     </div>
   );
 };

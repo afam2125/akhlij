@@ -37,6 +37,7 @@ interface MembersViewProps {
   initialFilterPreset?: MemberFilterPreset;
   lang: Language;
   t: Translations;
+  readOnly?: boolean;
   onAddMember: () => void;
   onRenew: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
@@ -49,6 +50,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
   initialFilterPreset = 'all',
   lang,
   t,
+  readOnly = false,
   onAddMember,
   onRenew,
   onPrintCard,
@@ -158,10 +160,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
               ))}
             </NativeSelect>
 
-            <Button onClick={onAddMember} size="lg" className="shrink-0">
-              <Plus className="h-4.5 w-4.5" />
-              <span className="hidden sm:inline">{t.common.addMember}</span>
-            </Button>
+            {!readOnly && (
+              <Button onClick={onAddMember} size="lg" className="shrink-0">
+                <Plus className="h-4.5 w-4.5" />
+                <span className="hidden sm:inline">{t.common.addMember}</span>
+              </Button>
+            )}
           </div>
         </div>
 
@@ -215,10 +219,12 @@ export const MembersView: React.FC<MembersViewProps> = ({
           <p className="text-sm text-[var(--text-muted)] max-w-sm leading-relaxed">
             {t.members.emptyDescription}
           </p>
-          <Button onClick={onAddMember} size="lg" className="mt-2">
-            <Plus className="h-4.5 w-4.5" />
-            <span>{t.common.addMember}</span>
-          </Button>
+          {!readOnly && (
+            <Button onClick={onAddMember} size="lg" className="mt-2">
+              <Plus className="h-4.5 w-4.5" />
+              <span>{t.common.addMember}</span>
+            </Button>
+          )}
         </Card>
       ) : filtered.length === 0 ? (
         <Card className="flex flex-col items-center justify-center py-14 px-6 text-center gap-3.5">
@@ -367,14 +373,16 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           >
                             <Eye className="h-4.5 w-4.5" />
                           </Button>
-                          <Button
-                            size="sm"
-                            onClick={() => onRenew(member)}
-                            className="min-h-[42px] h-10 px-3.5 text-sm font-extrabold rounded-xl"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            <span>{t.common.renew}</span>
-                          </Button>
+                          {!readOnly && (
+                            <Button
+                              size="sm"
+                              onClick={() => onRenew(member)}
+                              className="min-h-[42px] h-10 px-3.5 text-sm font-extrabold rounded-xl"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              <span>{t.common.renew}</span>
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>

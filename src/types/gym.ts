@@ -130,6 +130,7 @@ export interface Member {
 
 export interface Payment {
   id?: number;
+  cloudId?: string;
   memberId: number;
   sportPlanId: number;
   planDuration: PlanDuration;
@@ -154,6 +155,7 @@ export interface CheckIn {
 
 export interface Expense {
   id?: number;
+  cloudId?: string;
   date: string; // YYYY-MM-DD (local)
   category: ExpenseCategory;
   amountMAD: number;
@@ -163,6 +165,7 @@ export interface Expense {
 
 export interface CashCloseout {
   id?: number;
+  cloudId?: string;
   date: string; // YYYY-MM-DD (local)
   openingFloatMAD: number;
   cashPaymentsMAD: number;

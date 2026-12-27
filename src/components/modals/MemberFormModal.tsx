@@ -23,7 +23,7 @@ import {
   todayISO,
 } from '@/lib/business-logic';
 import { compressImageToBase64 } from '@/lib/utils';
-import { db, syncMemberStatusSnapshot } from '@/lib/db';
+import { saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -39,7 +39,10 @@ interface MemberFormModalProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  onSaved?: (member: Member & { id: number }, createdPayment?: Payment & { id: number }) => void;
+  onSaved?: (
+    member: Member & { id: number },
+    createdPayment?: Payment & { id: number }
+  ) => void | Promise<void>;
 }
 
 export const MemberFormModal: React.FC<MemberFormModalProps> = ({
@@ -200,7 +203,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     setSaving(true);
     try {
       if (isEditing && editingMember?.id) {
-        const updated: Member & { id: number } = {
+        const updated = await saveMemberToD1({
           ...editingMember,
           id: editingMember.id,
           fullName: trimmedName,
@@ -209,22 +212,14 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           sportPlanId: finalPlanId,
           cinOrGuardianNote: cinOrGuardianNote.trim() || undefined,
           photoBase64,
-        };
-        await db.members.update(editingMember.id, {
-          fullName: updated.fullName,
-          phone: updated.phone,
-          ageGroup: updated.ageGroup,
-          sportPlanId: updated.sportPlanId,
-          cinOrGuardianNote: updated.cinOrGuardianNote,
-          photoBase64: updated.photoBase64,
         });
         toast.success(t.members.updatedToast);
-        onSaved?.(updated);
+        await onSaved?.(updated);
         onOpenChange(false);
       } else {
         const finalCode =
           memberCode.trim() || generateNextMemberCode(allMembers.map((m) => m.memberCode));
-        const newMember: Member = {
+        const savedMember = await saveMemberToD1({
           memberCode: finalCode,
           fullName: trimmedName,
           phone: trimmedPhone,
@@ -234,13 +229,12 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           photoBase64,
           status: includePlan ? 'active' : 'none',
           createdAt: new Date().toISOString(),
-        };
-        const newMemberId = await db.members.add(newMember);
+        });
         let createdPayment: (Payment & { id: number }) | undefined;
 
         if (includePlan) {
           const paymentPayload: Payment = {
-            memberId: newMemberId,
+            memberId: savedMember.id,
             sportPlanId: finalPlanId,
             planDuration,
             amountMAD: Math.max(0, Number(amountMAD) || 0),
@@ -249,16 +243,13 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             endDate,
             paidAt: new Date().toISOString(),
           };
-          const paymentId = await db.payments.add(paymentPayload);
-          createdPayment = { ...paymentPayload, id: paymentId };
-          await syncMemberStatusSnapshot(newMemberId);
+          createdPayment = await savePaymentToD1(paymentPayload, savedMember, selectedPlan, lang);
         }
 
-        const savedMember: Member & { id: number } = { ...newMember, id: newMemberId };
         toast.success(t.members.savedToast, {
           description: `${finalCode} · ${trimmedName}`,
         });
-        onSaved?.(savedMember, createdPayment);
+        await onSaved?.(savedMember, createdPayment);
         onOpenChange(false);
       }
     } catch {

@@ -19,7 +19,7 @@ import {
   getSportDisplayName,
   todayISO,
 } from '@/lib/business-logic';
-import { db, syncMemberStatusSnapshot } from '@/lib/db';
+import { saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,7 +35,7 @@ interface RenewModalProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  onRenewed?: (payment: Payment & { id: number }, member: MemberWithSummary) => void;
+  onRenewed?: (payment: Payment & { id: number }, member: MemberWithSummary) => void | Promise<void>;
 }
 
 export const RenewModal: React.FC<RenewModalProps> = ({
@@ -118,14 +118,12 @@ export const RenewModal: React.FC<RenewModalProps> = ({
         paidAt: new Date().toISOString(),
         notes: notes.trim() || undefined,
       };
-      const id = await db.payments.add(payment);
-      await db.members.update(member.id, { sportPlanId: finalPlanId });
-      await syncMemberStatusSnapshot(member.id);
-      const savedPayment = { ...payment, id };
+      const savedPayment = await savePaymentToD1(payment, member, selectedPlan, lang);
+      await saveMemberToD1({ ...member, sportPlanId: finalPlanId, status: 'active' });
       toast.success(t.renewal.renewedToast, {
         description: `${member.fullName} · ${formatDisplayDate(startDate, lang)} → ${formatDisplayDate(endDate, lang)}`,
       });
-      onRenewed?.(savedPayment, member);
+      await onRenewed?.(savedPayment, member);
       onOpenChange(false);
     } catch {
       toast.error(lang === 'ar' ? 'حدث خطأ أثناء تجديد الاشتراك' : 'Erreur lors du renouvellement');

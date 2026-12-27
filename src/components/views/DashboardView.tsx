@@ -48,7 +48,7 @@ import {
   normalizePhoneForCompare,
   todayISO,
 } from '@/lib/business-logic';
-import { logCheckInWithGuard } from '@/lib/db';
+import { saveCheckInWithGuardToD1 } from '@/lib/d1-api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,6 +66,7 @@ interface DashboardViewProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
+  readOnly?: boolean;
   onAddMember: () => void;
   onQuickRenew: () => void;
   onOpenExpense: () => void;
@@ -74,6 +75,7 @@ interface DashboardViewProps {
   onOpenMemberDetail: (member: MemberWithSummary) => void;
   onNavigateCheckIn: () => void;
   onNavigateMembers: (preset?: MemberFilterPreset) => void;
+  onDataChanged: () => Promise<void>;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -85,6 +87,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   sportsPlans,
   lang,
   t,
+  readOnly = false,
   onAddMember,
   onQuickRenew,
   onOpenExpense,
@@ -93,6 +96,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenMemberDetail,
   onNavigateCheckIn,
   onNavigateMembers,
+  onDataChanged,
 }) => {
   const [feedQuery, setFeedQuery] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -205,13 +209,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleOneClickCheckIn = useCallback(
     async (member: MemberWithSummary) => {
+      if (readOnly) return;
       setBusyId(member.id);
       try {
         const sportName = getSportDisplayName(member.sportPlan, lang);
         const isExpiredOrNone =
           member.computedStatus === 'expired' || member.computedStatus === 'none';
 
-        const result = await logCheckInWithGuard(member, sportName, isExpiredOrNone);
+        const result = await saveCheckInWithGuardToD1(member, checkins, sportName, isExpiredOrNone);
+        if (result.ok) {
+          await onDataChanged();
+        }
 
         if (!result.ok && result.reason === 'duplicate_cooldown') {
           const mins = result.minutesSinceLast ?? 1;
@@ -256,11 +264,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             description: `${member.fullName} · ${sportName}`,
           });
         }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : (lang === 'ar' ? 'خطأ في الحفظ' : 'Erreur serveur'));
       } finally {
         setBusyId(null);
       }
     },
-    [lang, t]
+    [readOnly, lang, t, checkins, onDataChanged]
   );
 
   const currencyLabel = t.common.currency;
@@ -329,11 +339,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {/* Expected Cash in Drawer */}
             <button
               type="button"
-              onClick={onOpenCloseout}
-              className="text-start space-y-2 border-b xl:border-b-0 xl:border-e border-[var(--border-line)] pb-4 xl:pb-0 xl:pe-5 cursor-pointer group"
+              onClick={readOnly ? undefined : onOpenCloseout}
+              disabled={readOnly}
+              className={cn(
+                'text-start space-y-2 border-b xl:border-b-0 xl:border-e border-[var(--border-line)] pb-4 xl:pb-0 xl:pe-5 group',
+                readOnly ? 'cursor-default' : 'cursor-pointer'
+              )}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
+                <span className={cn('text-sm font-bold text-[var(--text-secondary)]', !readOnly && 'group-hover:text-[var(--text-primary)] transition-colors')}>
                   {t.dashboard.kpiDrawerExpected}
                 </span>
                 <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] border border-[var(--accent-cyan-border)]">
@@ -348,7 +362,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span className="text-sm font-bold text-[var(--text-muted)]">{currencyLabel}</span>
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-muted)] truncate">
-                {t.dashboard.kpiDrawerHint}
+                {readOnly
+                  ? (lang === 'ar' ? 'الرصيد المتوقع بالصندوق' : 'Solde théorique de caisse')
+                  : t.dashboard.kpiDrawerHint}
               </p>
             </button>
 
@@ -424,38 +440,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {/* Instant 48px Command Action Bar */}
-          <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-[var(--border-line)]">
-            <Button size="touch" onClick={onNavigateCheckIn} className="px-5">
-              <Zap className="h-5 w-5" />
-              <span>{t.dashboard.quickCheckIn}</span>
-            </Button>
+          {/* Instant 48px Command Action Bar (Gerant only) */}
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-[var(--border-line)]">
+              <Button size="touch" onClick={onNavigateCheckIn} className="px-5">
+                <Zap className="h-5 w-5" />
+                <span>{t.dashboard.quickCheckIn}</span>
+              </Button>
 
-            <Button variant="outline" size="touch" onClick={onAddMember}>
-              <Plus className="h-5 w-5 text-[var(--accent-volt)]" />
-              <span>{t.dashboard.quickAddMember}</span>
-            </Button>
+              <Button variant="outline" size="touch" onClick={onAddMember}>
+                <Plus className="h-5 w-5 text-[var(--accent-volt)]" />
+                <span>{t.dashboard.quickAddMember}</span>
+              </Button>
 
-            <Button
-              variant="outline"
-              size="touch"
-              onClick={onQuickRenew}
-              disabled={members.length === 0}
-            >
-              <RefreshCw className="h-5 w-5 text-[var(--accent-cyan)]" />
-              <span>{t.dashboard.quickRenew}</span>
-            </Button>
+              <Button
+                variant="outline"
+                size="touch"
+                onClick={onQuickRenew}
+                disabled={members.length === 0}
+              >
+                <RefreshCw className="h-5 w-5 text-[var(--accent-cyan)]" />
+                <span>{t.dashboard.quickRenew}</span>
+              </Button>
 
-            <Button variant="outline" size="touch" onClick={onOpenExpense}>
-              <MinusCircle className="h-5 w-5 text-[var(--accent-rose)]" />
-              <span>{t.dashboard.quickExpense}</span>
-            </Button>
+              <Button variant="outline" size="touch" onClick={onOpenExpense}>
+                <MinusCircle className="h-5 w-5 text-[var(--accent-rose)]" />
+                <span>{t.dashboard.quickExpense}</span>
+              </Button>
 
-            <Button variant="outline" size="touch" onClick={onOpenCloseout}>
-              <Calculator className="h-5 w-5 text-[var(--accent-amber)]" />
-              <span>{t.dashboard.quickCloseout}</span>
-            </Button>
-          </div>
+              <Button variant="outline" size="touch" onClick={onOpenCloseout}>
+                <Calculator className="h-5 w-5 text-[var(--accent-amber)]" />
+                <span>{t.dashboard.quickCloseout}</span>
+              </Button>
+            </div>
+          )}
         </div>
       </motion.section>
 
@@ -483,10 +501,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {feedMembers.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 px-6 text-center gap-3">
                 <p className="text-base text-[var(--text-muted)]">{t.dashboard.liveFeedEmpty}</p>
-                <Button size="touch" onClick={onAddMember}>
-                  <Plus className="h-5 w-5" />
-                  <span>{t.common.addMember}</span>
-                </Button>
+                {!readOnly && (
+                  <Button size="touch" onClick={onAddMember}>
+                    <Plus className="h-5 w-5" />
+                    <span>{t.common.addMember}</span>
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-line)]">
@@ -583,26 +603,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </Button>
                         )}
 
-                        <Button
-                          size="touch"
-                          variant={
-                            isFlashed
-                              ? 'default'
-                              : isExpiredOrNone
-                                ? 'destructive'
-                                : 'outline'
-                          }
-                          disabled={busyId === member.id}
-                          onClick={() => handleOneClickCheckIn(member)}
-                          className="min-w-[132px] text-[15px] font-extrabold"
-                        >
-                          {isFlashed ? (
-                            <Check className="h-5 w-5 animate-check-pop" />
-                          ) : (
-                            <UserCheck className="h-5 w-5" />
-                          )}
-                          <span>{t.checkin.checkInBtn}</span>
-                        </Button>
+                        {!readOnly && (
+                          <Button
+                            size="touch"
+                            variant={
+                              isFlashed
+                                ? 'default'
+                                : isExpiredOrNone
+                                  ? 'destructive'
+                                  : 'outline'
+                            }
+                            disabled={busyId === member.id}
+                            onClick={() => handleOneClickCheckIn(member)}
+                            className="min-w-[132px] text-[15px] font-extrabold"
+                          >
+                            {isFlashed ? (
+                              <Check className="h-5 w-5 animate-check-pop" />
+                            ) : (
+                              <UserCheck className="h-5 w-5" />
+                            )}
+                            <span>{t.checkin.checkInBtn}</span>
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -628,9 +650,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </span>
                   ))}
                 </div>
-                <Button variant="ghost" size="sm" onClick={onNavigateCheckIn}>
-                  {t.dashboard.viewAllMembers}
-                </Button>
+                {!readOnly && (
+                  <Button variant="ghost" size="sm" onClick={onNavigateCheckIn}>
+                    {t.dashboard.viewAllMembers}
+                  </Button>
+                )}
               </div>
             )}
           </CardContent>
@@ -740,14 +764,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <MessageCircle className="h-4.5 w-4.5" />
                           </a>
                         </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => onRenew(member)}
-                          className="min-h-[44px] px-3 text-sm font-bold"
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                          <span>{t.common.renew}</span>
-                        </Button>
+                        {!readOnly && (
+                          <Button
+                            size="sm"
+                            onClick={() => onRenew(member)}
+                            className="min-h-[44px] px-3 text-sm font-bold"
+                          >
+                            <RefreshCw className="h-4 w-4" />
+                            <span>{t.common.renew}</span>
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );

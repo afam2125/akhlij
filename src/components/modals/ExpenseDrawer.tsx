@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { Expense, ExpenseCategory, Language } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { formatMAD, todayISO } from '@/lib/business-logic';
-import { db } from '@/lib/db';
+import { saveExpenseToD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -72,11 +72,11 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
         note: note.trim() || undefined,
         spentAt: new Date().toISOString(),
       };
-      const id = await db.expenses.add(payload);
+      const saved = await saveExpenseToD1(payload);
       toast.success(t.cashDrawer.expenseSavedToast, {
-        description: `${t.expenseCategories[category]} · ${formatMAD(payload.amountMAD)}`,
+        description: `${t.expenseCategories[category]} · ${formatMAD(saved.amountMAD)}`,
       });
-      onSaved?.({ ...payload, id });
+      await onSaved?.(saved);
       onOpenChange(false);
     } catch {
       toast.error(

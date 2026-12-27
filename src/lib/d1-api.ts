@@ -1,0 +1,834 @@
+import type {
+  BackupPayload,
+  CashCloseout,
+  CheckIn,
+  Expense,
+  ExpenseCategory,
+  Language,
+  Member,
+  Payment,
+  PaymentMethod,
+  PlanDuration,
+  SportPlan,
+} from '@/types/gym';
+import {
+  DOUBLE_CHECKIN_COOLDOWN_MS,
+  formatLocalDate,
+  getSportDisplayName,
+  todayISO,
+} from './business-logic';
+
+export const SYNC_ENDPOINT = '/api/sync';
+const LANG_STORAGE_KEY = 'akhlij_lang';
+
+export const DEFAULT_SPORTS_PLANS: SportPlan[] = [
+  {
+    id: 1,
+    nameAr: 'كمال الأجسام - كبار',
+    nameFr: 'Musculation - Adultes',
+    category: 'adults',
+    dayPassPriceMAD: 20,
+    monthlyPriceMAD: 150,
+    quarterlyPriceMAD: 400,
+    semiannualPriceMAD: 750,
+    annualPriceMAD: 1400,
+    colorBadge: 'emerald',
+    isActive: true,
+  },
+  {
+    id: 2,
+    nameAr: 'فنون القتال - كبار',
+    nameFr: 'Arts Martiaux - Adultes',
+    category: 'adults',
+    dayPassPriceMAD: 25,
+    monthlyPriceMAD: 160,
+    quarterlyPriceMAD: 430,
+    semiannualPriceMAD: 800,
+    annualPriceMAD: 1500,
+    colorBadge: 'indigo',
+    isActive: true,
+  },
+  {
+    id: 3,
+    nameAr: 'فنون القتال - صغار',
+    nameFr: 'Arts Martiaux - Enfants',
+    category: 'kids',
+    dayPassPriceMAD: 15,
+    monthlyPriceMAD: 100,
+    quarterlyPriceMAD: 270,
+    semiannualPriceMAD: 500,
+    annualPriceMAD: 950,
+    colorBadge: 'amber',
+    isActive: true,
+  },
+  {
+    id: 4,
+    nameAr: 'اشتراك شامل: كمال الأجسام + فنون القتال',
+    nameFr: 'Accès Complet : Musculation + Arts Martiaux',
+    category: 'adults',
+    dayPassPriceMAD: 35,
+    monthlyPriceMAD: 240,
+    quarterlyPriceMAD: 650,
+    semiannualPriceMAD: 1200,
+    annualPriceMAD: 2200,
+    colorBadge: 'violet',
+    isActive: true,
+  },
+];
+
+const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
+  'electricity',
+  'water',
+  'cleaning',
+  'equipment',
+  'other',
+]);
+
+const VALID_DURATIONS = new Set<PlanDuration>([
+  'day_pass',
+  'monthly',
+  'quarterly',
+  'semiannual',
+  'annual',
+]);
+
+const VALID_METHODS = new Set<PaymentMethod>(['cash', 'transfer', 'association_fee']);
+
+function asNum(v: unknown, fallback = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asStr(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function toLocalOccurredAt(iso: string, fallbackDay?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    const day =
+      fallbackDay && /^\d{4}-\d{2}-\d{2}$/.test(fallbackDay)
+        ? fallbackDay
+        : formatLocalDate(new Date());
+    return `${day}T00:00:00`;
+  }
+  const day = formatLocalDate(d);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${day}T${hh}:${mm}:${ss}`;
+}
+
+function isoToLocalDay(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10) || todayISO();
+  return formatLocalDate(d);
+}
+
+/** Deterministic positive integer from a string ID so React keys and member/payment links stay stable. */
+function numericIdFromCloudId(cloudId: string, prefix: string, fallbackIndex: number): number {
+  const match = new RegExp(`^${prefix}(\\d+)$`).exec(cloudId);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+  }
+  let hash = 0;
+  for (let i = 0; i < cloudId.length; i++) {
+    hash = (hash * 31 + cloudId.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) || fallbackIndex + 1;
+}
+
+const ACCESS_KEY_STORAGE_KEY = 'akhlij_access_key';
+
+export function getSavedAccessKey(): string {
+  try {
+    return (window.localStorage.getItem(ACCESS_KEY_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveAccessKey(key: string): void {
+  try {
+    const trimmed = key.trim();
+    if (trimmed) {
+      window.localStorage.setItem(ACCESS_KEY_STORAGE_KEY, trimmed);
+    } else {
+      window.localStorage.removeItem(ACCESS_KEY_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAccessKey(): void {
+  try {
+    window.localStorage.removeItem(ACCESS_KEY_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export class D1UnauthorizedError extends Error {
+  constructor(message = 'Unauthorized') {
+    super(message);
+    this.name = 'D1UnauthorizedError';
+  }
+}
+
+export function getSavedLanguage(): Language {
+  try {
+    return window.localStorage.getItem(LANG_STORAGE_KEY) === 'fr' ? 'fr' : 'ar';
+  } catch {
+    return 'ar';
+  }
+}
+
+export function saveLanguage(lang: Language): void {
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface D1GymState {
+  sportsPlans: SportPlan[];
+  members: Member[];
+  payments: Payment[];
+  checkins: CheckIn[];
+  expenses: Expense[];
+  cashCloseouts: CashCloseout[];
+  openingFloatMAD: number;
+  loadedAt: string;
+}
+
+async function apiRequest<T = Record<string, unknown>>(
+  url: string,
+  options?: RequestInit
+): Promise<T> {
+  const accessKey = getSavedAccessKey();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(options?.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(accessKey ? { 'x-access-key': accessKey } : {}),
+  };
+
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      ...headers,
+      ...(options?.headers as Record<string, string> | undefined),
+    },
+  });
+
+  const rawText = await res.text();
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+  } catch {
+    parsed = null;
+  }
+
+  if (res.status === 401) {
+    const errMsg =
+      (parsed && typeof parsed.error === 'string' && parsed.error) || 'Unauthorized';
+    throw new D1UnauthorizedError(errMsg);
+  }
+
+  if (!res.ok || !parsed) {
+    const errMsg =
+      (parsed && typeof parsed.error === 'string' && parsed.error) ||
+      `HTTP ${res.status}${rawText ? `: ${rawText.slice(0, 120)}` : ''}`;
+    throw new Error(errMsg);
+  }
+
+  return parsed as T;
+}
+
+/** Validate access key against `/api/me` and return the role (`owner` or `gerant`). */
+export async function fetchCurrentUser(keyOverride?: string): Promise<{
+  role: 'owner' | 'gerant';
+}> {
+  const accessKey = keyOverride !== undefined ? keyOverride.trim() : getSavedAccessKey();
+  const res = await fetch('/api/me', {
+    method: 'GET',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      ...(accessKey ? { 'x-access-key': accessKey } : {}),
+    },
+  });
+
+  if (res.status === 401) {
+    throw new D1UnauthorizedError('Invalid or missing access key');
+  }
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as { role?: unknown };
+  return {
+    role: data.role === 'owner' ? 'owner' : 'gerant',
+  };
+}
+
+/** Fetch live gym state directly from Cloudflare D1 (`GET /api/sync`). */
+export async function fetchAllFromD1(): Promise<D1GymState> {
+  const data = await apiRequest<Record<string, unknown>>(SYNC_ENDPOINT, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+
+  const rawCloseouts = Array.isArray(data.closeouts) ? data.closeouts : [];
+  const rawTransactions = Array.isArray(data.transactions) ? data.transactions : [];
+  const rawPlans = Array.isArray(data.sportsPlans) ? (data.sportsPlans as SportPlan[]) : [];
+  const rawMembers = Array.isArray(data.members) ? (data.members as Member[]) : [];
+  const rawCheckins = Array.isArray(data.checkins) ? (data.checkins as CheckIn[]) : [];
+  const paymentMetaMap =
+    data.paymentMeta && typeof data.paymentMeta === 'object'
+      ? (data.paymentMeta as Record<string, Record<string, unknown>>)
+      : {};
+
+  const sportsPlans: SportPlan[] = rawPlans.length > 0 ? rawPlans : DEFAULT_SPORTS_PLANS;
+
+  const cashCloseouts: CashCloseout[] = rawCloseouts
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => {
+      const cloudId = asStr(item.id, `closeout-${idx + 1}`);
+      const opening = asNum(item.opening_float);
+      const cashPay = asNum(item.cash_payments);
+      const exp = asNum(item.expenses);
+      const expected = asNum(item.expected_cash, opening + cashPay - exp);
+      const real = asNum(item.actual_cash);
+      const closedAt = asStr(item.updated_at ?? item.date, new Date().toISOString());
+      return {
+        id: numericIdFromCloudId(cloudId, 'closeout-', idx),
+        cloudId,
+        date: asStr(item.date, isoToLocalDay(closedAt)),
+        openingFloatMAD: opening,
+        cashPaymentsMAD: cashPay,
+        expensesMAD: exp,
+        expectedCashMAD: expected,
+        realCashMAD: real,
+        varianceMAD: asNum(item.variance, real - expected),
+        note: asStr(item.notes) || undefined,
+        closedAt,
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.closedAt.localeCompare(a.closedAt));
+
+  const payments: Payment[] = [];
+  const expenses: Expense[] = [];
+
+  const planIdByName = new Map<string, number>();
+  for (const sp of sportsPlans) {
+    if (typeof sp.id === 'number') {
+      planIdByName.set(sp.nameAr.trim().toLowerCase(), sp.id);
+      planIdByName.set(sp.nameFr.trim().toLowerCase(), sp.id);
+    }
+  }
+
+  rawTransactions.forEach((rawItem, idx) => {
+    if (!rawItem || typeof rawItem !== 'object') return;
+    const item = rawItem as Record<string, unknown>;
+    const cloudId = asStr(item.id, `tx-${idx + 1}`);
+    const type = asStr(item.type).toLowerCase();
+    const occurredAt = asStr(item.occurred_at, new Date().toISOString());
+    const localDay = isoToLocalDay(occurredAt);
+    const amount = Math.abs(asNum(item.amount));
+
+    if (type === 'expense') {
+      const rawCat = asStr(item.category, 'other');
+      expenses.push({
+        id: numericIdFromCloudId(cloudId, 'expense-', idx),
+        cloudId,
+        date: localDay,
+        category: VALID_EXPENSE_CATEGORIES.has(rawCat as ExpenseCategory)
+          ? (rawCat as ExpenseCategory)
+          : 'other',
+        amountMAD: amount,
+        note: asStr(item.label) || undefined,
+        spentAt: occurredAt,
+      });
+    } else {
+      const meta = paymentMetaMap[cloudId];
+      const rawMethod = asStr(item.payment_method, 'cash');
+      const rawDuration = meta && asStr(meta.planDuration);
+      const catName = asStr(item.category).trim().toLowerCase();
+      payments.push({
+        id: numericIdFromCloudId(cloudId, 'payment-', idx),
+        cloudId,
+        memberId: meta ? asNum(meta.memberId, 0) : 0,
+        sportPlanId: meta
+          ? asNum(meta.sportPlanId, planIdByName.get(catName) ?? 0)
+          : (planIdByName.get(catName) ?? 0),
+        planDuration: VALID_DURATIONS.has(rawDuration as PlanDuration)
+          ? (rawDuration as PlanDuration)
+          : 'monthly',
+        amountMAD: amount,
+        paymentMethod: VALID_METHODS.has(rawMethod as PaymentMethod)
+          ? (rawMethod as PaymentMethod)
+          : 'cash',
+        startDate: (meta && asStr(meta.startDate)) || localDay,
+        endDate: (meta && asStr(meta.endDate)) || localDay,
+        paidAt: occurredAt,
+        notes: (meta && asStr(meta.notes)) || asStr(item.label) || undefined,
+      });
+    }
+  });
+
+  payments.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  expenses.sort((a, b) => b.spentAt.localeCompare(a.spentAt));
+
+  return {
+    sportsPlans,
+    members: rawMembers,
+    payments,
+    checkins: rawCheckins,
+    expenses,
+    cashCloseouts,
+    openingFloatMAD: Math.max(0, asNum(data.openingFloatMAD, 0)),
+    loadedAt: new Date().toISOString(),
+  };
+}
+
+export async function saveCloseoutToD1(closeout: CashCloseout): Promise<CashCloseout & { id: number }> {
+  const idNum = closeout.id ?? Date.now();
+  const cloudId = closeout.cloudId || `closeout-${idNum}`;
+  const day =
+    closeout.date && /^\d{4}-\d{2}-\d{2}$/.test(closeout.date)
+      ? closeout.date
+      : isoToLocalDay(closeout.closedAt);
+
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: 'closeout',
+      record: {
+        id: cloudId,
+        date: day,
+        opening_float: Number(closeout.openingFloatMAD || 0),
+        cash_payments: Number(closeout.cashPaymentsMAD || 0),
+        expenses: Number(closeout.expensesMAD || 0),
+        expected_cash: Number(closeout.expectedCashMAD || 0),
+        actual_cash: Number(closeout.realCashMAD || 0),
+        variance: Number(closeout.varianceMAD || 0),
+        notes: closeout.note?.trim() || '',
+      },
+    }),
+  });
+
+  return { ...closeout, id: idNum, cloudId, date: day };
+}
+
+export async function deleteCloseoutFromD1(cloudIdOrId: string | number): Promise<void> {
+  const id = typeof cloudIdOrId === 'string' ? cloudIdOrId : `closeout-${cloudIdOrId}`;
+  await apiRequest(
+    `${SYNC_ENDPOINT}?id=${encodeURIComponent(id)}&kind=closeout`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function saveExpenseToD1(expense: Expense): Promise<Expense & { id: number }> {
+  const idNum = expense.id ?? Date.now();
+  const cloudId = expense.cloudId || `expense-${idNum}`;
+
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: 'transaction',
+      record: {
+        id: cloudId,
+        type: 'expense',
+        category: expense.category,
+        amount: Number(expense.amountMAD || 0),
+        payment_method: 'cash',
+        label: expense.note?.trim() || expense.category,
+        occurred_at: toLocalOccurredAt(expense.spentAt, expense.date),
+      },
+    }),
+  });
+
+  return { ...expense, id: idNum, cloudId };
+}
+
+export async function deleteExpenseFromD1(cloudIdOrId: string | number): Promise<void> {
+  const id = typeof cloudIdOrId === 'string' ? cloudIdOrId : `expense-${cloudIdOrId}`;
+  await apiRequest(
+    `${SYNC_ENDPOINT}?id=${encodeURIComponent(id)}&kind=transaction`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function savePaymentToD1(
+  payment: Payment,
+  member: Member | null | undefined,
+  sportPlan: SportPlan | null | undefined,
+  lang: Language
+): Promise<Payment & { id: number }> {
+  const idNum = payment.id ?? Date.now();
+  const cloudId = payment.cloudId || `payment-${idNum}`;
+  const label = member
+    ? payment.notes?.trim()
+      ? `${member.fullName} (${member.memberCode}) — ${payment.notes.trim()}`
+      : `${member.fullName} (${member.memberCode})`
+    : payment.notes?.trim() || `#${payment.memberId}`;
+
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: 'transaction',
+      record: {
+        id: cloudId,
+        type: 'payment',
+        category: sportPlan ? getSportDisplayName(sportPlan, lang) : '',
+        amount: Number(payment.amountMAD || 0),
+        payment_method: payment.paymentMethod || 'cash',
+        label,
+        occurred_at: toLocalOccurredAt(payment.paidAt),
+        meta: {
+          memberId: payment.memberId,
+          sportPlanId: payment.sportPlanId,
+          planDuration: payment.planDuration,
+          startDate: payment.startDate,
+          endDate: payment.endDate,
+          notes: payment.notes?.trim() || '',
+        },
+      },
+    }),
+  });
+
+  return { ...payment, id: idNum, cloudId };
+}
+
+export async function deletePaymentFromD1(cloudIdOrId: string | number): Promise<void> {
+  const id = typeof cloudIdOrId === 'string' ? cloudIdOrId : `payment-${cloudIdOrId}`;
+  await apiRequest(
+    `${SYNC_ENDPOINT}?id=${encodeURIComponent(id)}&kind=transaction`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function saveMemberToD1(member: Member): Promise<Member & { id: number }> {
+  const idNum = member.id ?? Date.now();
+  const record: Member & { id: number } = { ...member, id: idNum };
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'member', record }),
+  });
+  return record;
+}
+
+export async function deleteMemberFromD1(memberId: number): Promise<void> {
+  await apiRequest(
+    `${SYNC_ENDPOINT}?id=${encodeURIComponent(String(memberId))}&kind=member`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function saveCheckInWithGuardToD1(
+  member: Member & { id: number },
+  existingCheckins: CheckIn[],
+  sportName: string,
+  wasExpired: boolean
+): Promise<{
+  ok: boolean;
+  reason?: 'duplicate_cooldown';
+  minutesSinceLast?: number;
+  checkIn?: CheckIn & { id: number };
+}> {
+  const recent = existingCheckins
+    .filter((c) => c.memberId === member.id)
+    .sort((a, b) => b.checkedInAt.localeCompare(a.checkedInAt));
+
+  const last = recent[0];
+  if (last) {
+    const elapsedMs = Date.now() - new Date(last.checkedInAt).getTime();
+    if (elapsedMs >= 0 && elapsedMs < DOUBLE_CHECKIN_COOLDOWN_MS) {
+      return {
+        ok: false,
+        reason: 'duplicate_cooldown',
+        minutesSinceLast: Math.max(1, Math.floor(elapsedMs / 60000)),
+      };
+    }
+  }
+
+  const idNum = Date.now();
+  const record: CheckIn & { id: number } = {
+    id: idNum,
+    memberId: member.id,
+    memberCode: member.memberCode,
+    fullName: member.fullName,
+    sportName,
+    ageGroup: member.ageGroup,
+    checkedInAt: new Date().toISOString(),
+    wasExpired,
+  };
+
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'checkin', record }),
+  });
+
+  return { ok: true, checkIn: record };
+}
+
+export async function saveSportPlanToD1(plan: SportPlan): Promise<SportPlan & { id: number }> {
+  const idNum = plan.id ?? Date.now();
+  const record: SportPlan & { id: number } = { ...plan, id: idNum };
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'sport_plan', record }),
+  });
+  return record;
+}
+
+export async function deleteSportPlanFromD1(planId: number): Promise<void> {
+  await apiRequest(
+    `${SYNC_ENDPOINT}?id=${encodeURIComponent(String(planId))}&kind=sport_plan`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function saveOpeningFloatToD1(amount: number): Promise<void> {
+  const safeVal = Math.max(0, Number(amount) || 0);
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: 'setting',
+      key: 'openingFloatMAD',
+      value: safeVal,
+    }),
+  });
+}
+
+export function buildBackupPayloadFromState(state: {
+  sportsPlans: SportPlan[];
+  members: Member[];
+  payments: Payment[];
+  checkins: CheckIn[];
+  expenses: Expense[];
+  cashCloseouts: CashCloseout[];
+  openingFloatMAD: number;
+}): BackupPayload {
+  return {
+    app: 'salle-de-sport-akhlij',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    data: {
+      sportsPlans: state.sportsPlans,
+      members: state.members,
+      payments: state.payments,
+      checkins: state.checkins,
+      expenses: state.expenses,
+      cashCloseouts: state.cashCloseouts,
+      openingFloatMAD: state.openingFloatMAD,
+    },
+  };
+}
+
+export interface BackupValidationResult {
+  valid: boolean;
+  error?: string;
+  payload?: BackupPayload;
+  summary?: {
+    sportsPlans: number;
+    members: number;
+    payments: number;
+    checkins: number;
+    expenses: number;
+    cashCloseouts: number;
+    exportedAt: string;
+  };
+}
+
+/** Strictly validate an imported JSON backup file (supports v3, v2, and legacy v1). */
+export function validateBackupJson(rawText: string): BackupValidationResult {
+  try {
+    const parsed = JSON.parse(rawText) as {
+      exportedAt?: string;
+      data?: {
+        sportsPlans?: SportPlan[];
+        members?: Array<Record<string, unknown>>;
+        payments?: Array<Record<string, unknown>>;
+        checkins?: Array<Record<string, unknown>>;
+        expenses?: Array<Record<string, unknown>>;
+        cashCloseouts?: Array<Record<string, unknown>>;
+        openingFloatMAD?: number;
+      };
+    };
+    const data = parsed?.data;
+    if (
+      !data ||
+      !Array.isArray(data.members) ||
+      !Array.isArray(data.payments) ||
+      !Array.isArray(data.checkins)
+    ) {
+      return { valid: false, error: 'Missing required tables (members, payments, checkins)' };
+    }
+
+    const plans: SportPlan[] =
+      Array.isArray(data.sportsPlans) && data.sportsPlans.length > 0
+        ? data.sportsPlans
+        : DEFAULT_SPORTS_PLANS;
+
+    const fallbackPlanId = plans[0]?.id ?? 1;
+
+    const normalizedMembers: Member[] = data.members.map((raw) => {
+      if (!raw || typeof raw.memberCode !== 'string' || typeof raw.fullName !== 'string') {
+        throw new Error('Malformed member record');
+      }
+      return {
+        id: typeof raw.id === 'number' ? raw.id : undefined,
+        memberCode: raw.memberCode,
+        fullName: raw.fullName,
+        phone: typeof raw.phone === 'string' ? raw.phone : '',
+        ageGroup: raw.ageGroup === 'kids' ? 'kids' : 'adults',
+        sportPlanId: typeof raw.sportPlanId === 'number' ? raw.sportPlanId : fallbackPlanId,
+        photoBase64: typeof raw.photoBase64 === 'string' ? raw.photoBase64 : undefined,
+        cinOrGuardianNote:
+          typeof raw.cinOrGuardianNote === 'string'
+            ? raw.cinOrGuardianNote
+            : typeof raw.cinOrNotes === 'string'
+              ? raw.cinOrNotes
+              : undefined,
+        status:
+          raw.status === 'active' ||
+          raw.status === 'expiring' ||
+          raw.status === 'expired' ||
+          raw.status === 'none'
+            ? raw.status
+            : 'none',
+        createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+      };
+    });
+
+    const normalizedPayments: Payment[] = data.payments.map((raw) => {
+      const duration = (raw.planDuration ?? raw.planType) as PlanDuration;
+      if (
+        !raw ||
+        typeof raw.memberId !== 'number' ||
+        typeof raw.amountMAD !== 'number' ||
+        !VALID_DURATIONS.has(duration) ||
+        typeof raw.startDate !== 'string' ||
+        typeof raw.endDate !== 'string'
+      ) {
+        throw new Error('Malformed payment record');
+      }
+      return {
+        id: typeof raw.id === 'number' ? raw.id : undefined,
+        memberId: raw.memberId,
+        sportPlanId: typeof raw.sportPlanId === 'number' ? raw.sportPlanId : fallbackPlanId,
+        planDuration: duration,
+        amountMAD: raw.amountMAD,
+        paymentMethod:
+          raw.paymentMethod === 'transfer' || raw.paymentMethod === 'association_fee'
+            ? raw.paymentMethod
+            : 'cash',
+        startDate: raw.startDate,
+        endDate: raw.endDate,
+        paidAt: typeof raw.paidAt === 'string' ? raw.paidAt : new Date().toISOString(),
+        notes: typeof raw.notes === 'string' ? raw.notes : undefined,
+      };
+    });
+
+    const normalizedCheckins: CheckIn[] = data.checkins.map((raw) => {
+      if (!raw || typeof raw.memberId !== 'number' || typeof raw.checkedInAt !== 'string') {
+        throw new Error('Malformed check-in record');
+      }
+      return {
+        id: typeof raw.id === 'number' ? raw.id : undefined,
+        memberId: raw.memberId,
+        memberCode: typeof raw.memberCode === 'string' ? raw.memberCode : '',
+        fullName: typeof raw.fullName === 'string' ? raw.fullName : '',
+        sportName: typeof raw.sportName === 'string' ? raw.sportName : plans[0].nameAr,
+        ageGroup: raw.ageGroup === 'kids' ? 'kids' : 'adults',
+        checkedInAt: raw.checkedInAt,
+        wasExpired: Boolean(raw.wasExpired),
+      };
+    });
+
+    const normalizedExpenses: Expense[] = Array.isArray(data.expenses)
+      ? data.expenses
+          .filter((raw) => raw && typeof raw.amountMAD === 'number')
+          .map((raw) => ({
+            id: typeof raw.id === 'number' ? raw.id : undefined,
+            date: typeof raw.date === 'string' ? raw.date : todayISO(),
+            category: VALID_EXPENSE_CATEGORIES.has(raw.category as ExpenseCategory)
+              ? (raw.category as ExpenseCategory)
+              : 'other',
+            amountMAD: Number(raw.amountMAD),
+            note: typeof raw.note === 'string' ? raw.note : undefined,
+            spentAt: typeof raw.spentAt === 'string' ? raw.spentAt : new Date().toISOString(),
+          }))
+      : [];
+
+    const normalizedCloseouts: CashCloseout[] = Array.isArray(data.cashCloseouts)
+      ? data.cashCloseouts
+          .filter((raw) => raw && typeof raw.expectedCashMAD === 'number')
+          .map((raw) => ({
+            id: typeof raw.id === 'number' ? raw.id : undefined,
+            date: typeof raw.date === 'string' ? raw.date : todayISO(),
+            openingFloatMAD: Number(raw.openingFloatMAD) || 0,
+            cashPaymentsMAD: Number(raw.cashPaymentsMAD) || 0,
+            expensesMAD: Number(raw.expensesMAD) || 0,
+            expectedCashMAD: Number(raw.expectedCashMAD) || 0,
+            realCashMAD: Number(raw.realCashMAD) || 0,
+            varianceMAD: Number(raw.varianceMAD) || 0,
+            note: typeof raw.note === 'string' ? raw.note : undefined,
+            closedAt: typeof raw.closedAt === 'string' ? raw.closedAt : new Date().toISOString(),
+          }))
+      : [];
+
+    const payload: BackupPayload = {
+      app: 'salle-de-sport-akhlij',
+      version: 3,
+      exportedAt:
+        typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
+      data: {
+        sportsPlans: plans,
+        members: normalizedMembers,
+        payments: normalizedPayments,
+        checkins: normalizedCheckins,
+        expenses: normalizedExpenses,
+        cashCloseouts: normalizedCloseouts,
+        openingFloatMAD:
+          typeof data.openingFloatMAD === 'number' && data.openingFloatMAD >= 0
+            ? data.openingFloatMAD
+            : 0,
+      },
+    };
+
+    return {
+      valid: true,
+      payload,
+      summary: {
+        sportsPlans: plans.length,
+        members: normalizedMembers.length,
+        payments: normalizedPayments.length,
+        checkins: normalizedCheckins.length,
+        expenses: normalizedExpenses.length,
+        cashCloseouts: normalizedCloseouts.length,
+        exportedAt: payload.exportedAt,
+      },
+    };
+  } catch (err) {
+    return {
+      valid: false,
+      error: err instanceof Error ? err.message : 'File is not valid JSON',
+    };
+  }
+}
+
+export async function saveCheckInRawToD1(checkIn: CheckIn): Promise<CheckIn & { id: number }> {
+  const idNum = checkIn.id ?? Date.now();
+  const record: CheckIn & { id: number } = { ...checkIn, id: idNum };
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'POST',
+    body: JSON.stringify({ kind: 'checkin', record }),
+  });
+  return record;
+}
+

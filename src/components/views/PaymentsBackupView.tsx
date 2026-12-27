@@ -2,10 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
-  CheckCircle2,
-  Clock,
-  CloudOff,
-  CloudUpload,
   Database,
   Download,
   FileSpreadsheet,
@@ -13,7 +9,6 @@ import {
   Plus,
   Receipt,
   RefreshCw,
-  RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -21,15 +16,13 @@ import { toast } from 'sonner';
 import type {
   BackupPayload,
   CashCloseout,
-  CloudSyncMeta,
-  CloudSyncStatus,
+  CheckIn,
   Expense,
   Language,
   MemberWithSummary,
   Payment,
   PaymentMethod,
   SportPlan,
-  UserRole,
 } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import {
@@ -40,14 +33,19 @@ import {
   todayISO,
 } from '@/lib/business-logic';
 import {
-  clearAllMemberData,
-  createFullBackupPayload,
-  db,
-  restoreFullBackup,
-  seedDemoData,
+  buildBackupPayloadFromState,
+  deleteCloseoutFromD1,
+  deleteExpenseFromD1,
+  saveCheckInRawToD1,
+  saveCloseoutToD1,
+  saveExpenseToD1,
+  saveMemberToD1,
+  saveOpeningFloatToD1,
+  savePaymentToD1,
+  saveSportPlanToD1,
   validateBackupJson,
-} from '@/lib/db';
-import { downloadCsv, downloadJson } from '@/lib/utils';
+} from '@/lib/d1-api';
+import { downloadCsv, downloadJson, cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -62,26 +60,27 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
-import { CloudSyncSettingsCard } from '@/components/shared/CloudSyncBadge';
-import { cn } from '@/lib/utils';
+import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
 
 interface PaymentsBackupViewProps {
   members: MemberWithSummary[];
   payments: Payment[];
   expenses: Expense[];
   cashCloseouts: CashCloseout[];
+  checkins: CheckIn[];
+  openingFloatMAD: number;
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  userRole?: UserRole;
+  readOnly?: boolean;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
   onOpenRenewForMember: (member: MemberWithSummary) => void;
   onOpenExpenseDrawer: () => void;
   onOpenCloseoutDrawer: () => void;
-  cloudSyncMeta?: CloudSyncMeta;
-  cloudSyncStatus?: CloudSyncStatus;
-  cloudPendingCount?: number;
-  onSyncNow?: () => void;
+  onDataChanged: () => Promise<void>;
+  loading?: boolean;
+  loadError?: string | null;
+  lastLoadedAt?: string | null;
 }
 
 export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
@@ -89,20 +88,21 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   payments,
   expenses,
   cashCloseouts,
+  checkins,
+  openingFloatMAD,
   sportsPlans,
   lang,
   t,
-  userRole = 'owner',
+  readOnly = false,
   onPrintReceipt,
   onOpenRenewForMember,
   onOpenExpenseDrawer,
   onOpenCloseoutDrawer,
-  cloudSyncMeta,
-  cloudSyncStatus = 'pending',
-  cloudPendingCount = 0,
-  onSyncNow,
+  onDataChanged,
+  loading = false,
+  loadError = null,
+  lastLoadedAt = null,
 }) => {
-  const isOwner = userRole === 'owner';
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [monthFilter, setMonthFilter] = useState<string>('all');
@@ -122,7 +122,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
     exportedAt: string;
   } | null>(null);
 
-  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   const memberMap = useMemo(() => {
     const map = new Map<number, MemberWithSummary>();
@@ -184,14 +184,40 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
     [sortedExpenses]
   );
 
-  const handleDeleteExpense = async (id?: number) => {
-    if (!isOwner || !id) return;
-    await db.expenses.delete(id);
-    toast.success(t.cashDrawer.expenseDeletedToast);
+  const handleDeleteExpense = async (expense: Expense) => {
+    const target = expense.cloudId ?? expense.id;
+    if (target === undefined) return;
+    try {
+      await deleteExpenseFromD1(target);
+      await onDataChanged();
+      toast.success(t.cashDrawer.expenseDeletedToast);
+    } catch {
+      toast.error(lang === 'ar' ? 'تعذر حذف المصروف' : 'Erreur de suppression');
+    }
   };
 
-  const handleExportJson = async () => {
-    const payload = await createFullBackupPayload();
+  const handleDeleteCloseout = async (closeout: CashCloseout) => {
+    const target = closeout.cloudId ?? closeout.id;
+    if (target === undefined) return;
+    try {
+      await deleteCloseoutFromD1(target);
+      await onDataChanged();
+      toast.success(lang === 'ar' ? 'تم حذف إغلاق الصندوق' : 'Clôture supprimée');
+    } catch {
+      toast.error(lang === 'ar' ? 'تعذر حذف الإغلاق' : 'Erreur de suppression');
+    }
+  };
+
+  const handleExportJson = () => {
+    const payload = buildBackupPayloadFromState({
+      sportsPlans,
+      members,
+      payments,
+      checkins,
+      expenses,
+      cashCloseouts,
+      openingFloatMAD,
+    });
     downloadJson(`salle-akhlij-backup-${todayISO()}.json`, payload);
     toast.success(t.payments.jsonExportedToast);
   };
@@ -222,13 +248,45 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   };
 
   const handleConfirmRestore = async () => {
-    if (!isOwner || !pendingBackup) return;
+    if (!pendingBackup) return;
+    setRestoring(true);
     try {
-      await restoreFullBackup(pendingBackup.payload);
+      const d = pendingBackup.payload.data;
+      const backupPlans = new Map<number, SportPlan>();
+      for (const sp of d.sportsPlans) {
+        const saved = await saveSportPlanToD1(sp);
+        backupPlans.set(saved.id, saved);
+      }
+      const backupMembers = new Map<number, MemberWithSummary>();
+      for (const m of d.members) {
+        const saved = await saveMemberToD1(m);
+        backupMembers.set(saved.id, saved as MemberWithSummary);
+      }
+      for (const p of d.payments) {
+        await savePaymentToD1(
+          p,
+          backupMembers.get(p.memberId) ?? null,
+          backupPlans.get(p.sportPlanId) ?? null,
+          lang
+        );
+      }
+      for (const c of d.checkins) {
+        await saveCheckInRawToD1(c);
+      }
+      for (const exp of d.expenses) {
+        await saveExpenseToD1(exp);
+      }
+      for (const cl of d.cashCloseouts) {
+        await saveCloseoutToD1(cl);
+      }
+      await saveOpeningFloatToD1(d.openingFloatMAD ?? 0);
+      await onDataChanged();
       toast.success(t.payments.restoreSuccessToast);
       setPendingBackup(null);
     } catch {
       toast.error(t.payments.invalidBackupToast);
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -318,18 +376,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
     toast.success(t.payments.csvExportedToast);
   };
 
-  const handleClearDemo = async () => {
-    if (!isOwner) return;
-    await clearAllMemberData();
-    setClearConfirmOpen(false);
-    toast.success(t.payments.clearDemoSuccessToast);
-  };
 
-  const handleLoadDemo = async () => {
-    if (!isOwner) return;
-    await seedDemoData();
-    toast.success(t.payments.loadDemoSuccessToast);
-  };
 
   const handleStartNewPayment = () => {
     const target = memberMap.get(Number(selectedMemberId));
@@ -350,68 +397,24 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             <TabsTrigger value="expenses" className="rounded-lg">
               {t.payments.tabExpenses}
             </TabsTrigger>
-            {isOwner && (
-              <TabsTrigger value="backup" className="rounded-lg">
-                {t.payments.tabBackup}
-              </TabsTrigger>
-            )}
+            <TabsTrigger value="backup" className="rounded-lg">
+              {t.payments.tabBackup}
+            </TabsTrigger>
           </TabsList>
 
-          {onSyncNow && (
-            <div className="flex flex-wrap items-center gap-2">
-              {cloudSyncMeta?.lastSyncedAt && (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold font-num tabular-nums whitespace-nowrap',
-                    cloudSyncStatus === 'synced'
-                      ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
-                      : cloudSyncStatus === 'offline'
-                        ? 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'
-                        : 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
-                  )}
-                >
-                  {cloudSyncStatus === 'synced' ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  ) : cloudSyncStatus === 'offline' ? (
-                    <CloudOff className="h-3.5 w-3.5 shrink-0" />
-                  ) : cloudSyncStatus === 'syncing' ? (
-                    <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                  ) : (
-                    <Clock className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span>
-                    {t.cloudSync.lastSyncedCountsLabel
-                      .replace('{c}', String(cloudSyncMeta.lastSyncedCloseouts))
-                      .replace('{t}', String(cloudSyncMeta.lastSyncedTransactions))}
-                  </span>
-                </span>
-              )}
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onSyncNow}
-                disabled={cloudSyncStatus === 'syncing' || cloudSyncStatus === 'offline'}
-                className={cn(
-                  'h-10 rounded-xl px-3.5 font-extrabold border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)] hover:text-[#041016]',
-                  cloudSyncStatus === 'pending' &&
-                    'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] hover:bg-[var(--accent-volt)] hover:text-[var(--accent-volt-ink)]'
-                )}
-              >
-                {cloudSyncStatus === 'syncing' ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CloudUpload className="h-4 w-4" />
-                )}
-                <span>
-                  {cloudSyncStatus === 'syncing'
-                    ? t.cloudSync.statusSyncing
-                    : t.cloudSync.syncToCloudBtn}
-                </span>
-              </Button>
-            </div>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void onDataChanged();
+            }}
+            disabled={loading}
+            className="h-10 rounded-xl px-3.5 font-extrabold border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)] hover:text-[#041016]"
+          >
+            <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
+            <span>{lang === 'ar' ? 'تحديث من D1' : 'Actualiser (D1)'}</span>
+          </Button>
         </div>
 
         {/* Tab 1: Payments Ledger */}
@@ -478,17 +481,19 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                 </span>
               </div>
 
-              <Button
-                size="lg"
-                onClick={() => {
-                  setSelectedMemberId(members[0] ? String(members[0].id) : '');
-                  setNewPaymentDialogOpen(true);
-                }}
-                disabled={members.length === 0}
-              >
-                <Plus className="h-4.5 w-4.5" />
-                <span>{t.payments.addPaymentBtn}</span>
-              </Button>
+              {!readOnly && (
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    setSelectedMemberId(members[0] ? String(members[0].id) : '');
+                    setNewPaymentDialogOpen(true);
+                  }}
+                  disabled={members.length === 0}
+                >
+                  <Plus className="h-4.5 w-4.5" />
+                  <span>{t.payments.addPaymentBtn}</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -525,7 +530,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="flex items-center gap-2">
                               <p className="text-[15px] font-extrabold text-[var(--text-primary)]">
-                                {member?.fullName ?? '—'}
+                                {member?.fullName ?? (p.notes?.trim() || '—')}
                               </p>
                               {member && <AgeBadge ageGroup={member.ageGroup} t={t} />}
                             </div>
@@ -599,14 +604,18 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                 <FileSpreadsheet className="h-4 w-4 text-[var(--accent-volt)]" />
                 <span>{t.cashDrawer.exportExpensesCsvBtn}</span>
               </Button>
-              <Button variant="outline" size="sm" onClick={onOpenCloseoutDrawer}>
-                <Calculator className="h-4 w-4 text-[var(--accent-cyan)]" />
-                <span>{t.dashboard.quickCloseout}</span>
-              </Button>
-              <Button size="sm" onClick={onOpenExpenseDrawer}>
-                <MinusCircle className="h-4 w-4" />
-                <span>{t.dashboard.quickExpense}</span>
-              </Button>
+              {!readOnly && (
+                <>
+                  <Button variant="outline" size="sm" onClick={onOpenCloseoutDrawer}>
+                    <Calculator className="h-4 w-4 text-[var(--accent-cyan)]" />
+                    <span>{t.dashboard.quickCloseout}</span>
+                  </Button>
+                  <Button size="sm" onClick={onOpenExpenseDrawer}>
+                    <MinusCircle className="h-4 w-4" />
+                    <span>{t.dashboard.quickExpense}</span>
+                  </Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -645,12 +654,14 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                           <span className="font-num tabular-nums text-base font-extrabold text-[var(--accent-rose)]">
                             −{formatMAD(exp.amountMAD)}
                           </span>
-                          {isOwner && (
+                          {!readOnly && (
                             <Button
                               variant="ghost"
                               size="icon"
                               className="h-9 w-9 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
-                              onClick={() => handleDeleteExpense(exp.id)}
+                              onClick={() => {
+                                void handleDeleteExpense(exp);
+                              }}
                               aria-label={t.common.delete}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -689,15 +700,30 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                             <span className="font-num tabular-nums text-sm font-bold text-[var(--text-primary)]">
                               {formatDateTime(c.closedAt, lang)}
                             </span>
-                            <span
-                              className={cn(
-                                'font-num tabular-nums rounded-full border px-3 py-0.5 text-xs font-extrabold',
-                                varClass
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'font-num tabular-nums rounded-full border px-3 py-0.5 text-xs font-extrabold',
+                                  varClass
+                                )}
+                              >
+                                {c.varianceMAD > 0 ? '+' : ''}
+                                {formatMAD(c.varianceMAD)}
+                              </span>
+                              {!readOnly && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                  onClick={() => {
+                                    void handleDeleteCloseout(c);
+                                  }}
+                                  aria-label={t.common.delete}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
                               )}
-                            >
-                              {c.varianceMAD > 0 ? '+' : ''}
-                              {formatMAD(c.varianceMAD)}
-                            </span>
+                            </div>
                           </div>
                           <div className="grid grid-cols-2 gap-2 text-xs text-[var(--text-muted)]">
                             <span>
@@ -726,21 +752,19 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
           </div>
         </TabsContent>
 
-        {/* Tab 3: Backup, CSV Exports & Clear Demo Data (Owner only) */}
-        {isOwner && (
+        {/* Tab 3: Backup & CSV Exports */}
         <TabsContent value="backup" className="space-y-5 max-w-3xl">
-          {cloudSyncMeta && onSyncNow && (
-            <CloudSyncSettingsCard
-              meta={cloudSyncMeta}
-              status={cloudSyncStatus}
-              pendingCount={cloudPendingCount}
-              closeoutsCount={cashCloseouts.length}
-              transactionsCount={payments.length + expenses.length}
-              lang={lang}
-              t={t}
-              onSyncNow={onSyncNow}
-            />
-          )}
+          <D1StatusCard
+            loading={loading}
+            error={loadError}
+            lastLoadedAt={lastLoadedAt}
+            closeoutsCount={cashCloseouts.length}
+            transactionsCount={payments.length + expenses.length}
+            lang={lang}
+            onRefresh={() => {
+              void onDataChanged();
+            }}
+          />
 
           <Card>
             <CardHeader>
@@ -757,24 +781,26 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                   <span>{t.payments.exportJsonBtn}</span>
                 </Button>
 
-                <div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/json,.json"
-                    className="hidden"
-                    onChange={handleImportJsonChange}
-                  />
-                  <Button
-                    variant="outline"
-                    size="lg"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full justify-start"
-                  >
-                    <Upload className="h-4.5 w-4.5" />
-                    <span>{t.payments.importJsonBtn}</span>
-                  </Button>
-                </div>
+                {!readOnly && (
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={handleImportJsonChange}
+                    />
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full justify-start"
+                    >
+                      <Upload className="h-4.5 w-4.5" />
+                      <span>{t.payments.importJsonBtn}</span>
+                    </Button>
+                  </div>
+                )}
               </div>
 
               <div className="pt-4 border-t border-[var(--border-line)] grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -808,31 +834,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.payments.demoSectionTitle}</CardTitle>
-              <CardDescription>{t.payments.demoSectionBody}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setClearConfirmOpen(true)}
-                className="text-[var(--accent-rose)] border-[var(--accent-rose-border)] hover:bg-[var(--accent-rose-soft)] hover:text-[var(--accent-rose)]"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>{t.payments.clearDemoBtn}</span>
-              </Button>
-
-              {members.length === 0 && (
-                <Button variant="secondary" onClick={handleLoadDemo}>
-                  <RotateCcw className="h-4 w-4" />
-                  <span>{t.payments.loadDemoBtn}</span>
-                </Button>
-              )}
-            </CardContent>
-          </Card>
         </TabsContent>
-        )}
       </Tabs>
 
       {/* Select Member for New Payment */}
@@ -901,26 +903,8 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             <Button variant="outline" onClick={() => setPendingBackup(null)}>
               {t.common.cancel}
             </Button>
-            <Button variant="destructive" onClick={handleConfirmRestore}>
-              {t.payments.restoreConfirmBtn}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Clear Demo Data Confirmation Modal */}
-      <Dialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
-        <DialogContent className="no-print max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t.payments.clearDemoConfirmTitle}</DialogTitle>
-            <DialogDescription>{t.payments.clearDemoConfirmBody}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setClearConfirmOpen(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button variant="destructive" onClick={handleClearDemo}>
-              {t.payments.clearDemoBtn}
+            <Button variant="destructive" onClick={handleConfirmRestore} disabled={restoring}>
+              {restoring ? t.common.loading : t.payments.restoreConfirmBtn}
             </Button>
           </DialogFooter>
         </DialogContent>

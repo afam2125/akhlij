@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import type { CashCloseout, Language } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { formatMAD, todayISO } from '@/lib/business-logic';
-import { db, saveOpeningFloat } from '@/lib/db';
+import { saveCloseoutToD1, saveOpeningFloatToD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -92,7 +92,7 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
 
   const handleSaveFloatOnly = async () => {
     try {
-      await saveOpeningFloat(parsedFloat);
+      await saveOpeningFloatToD1(parsedFloat);
     } catch {
       // ignore transient error
     }
@@ -122,14 +122,13 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
         note: note.trim() || undefined,
         closedAt: new Date().toISOString(),
       };
-      const id = await db.cashCloseouts.add(payload);
-
-      await saveOpeningFloat(carryForward ? parsedRealCash : parsedFloat);
+      const saved = await saveCloseoutToD1(payload);
+      await saveOpeningFloatToD1(carryForward ? parsedRealCash : parsedFloat);
 
       toast.success(t.cashDrawer.closeoutSavedToast, {
         description: `${t.cashDrawer.varianceLabel}: ${variance > 0 ? '+' : ''}${formatMAD(variance)}`,
       });
-      onClosed?.({ ...payload, id });
+      await onClosed?.(saved);
       onOpenChange(false);
     } catch {
       toast.error(
