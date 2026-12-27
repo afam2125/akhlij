@@ -42,9 +42,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     .all();
 
   const transactions = await env.DB.prepare(
-    "SELECT * FROM transactions WHERE gym_id = ? AND occurred_at BETWEEN ? AND ? ORDER BY occurred_at DESC"
+    "SELECT * FROM transactions WHERE gym_id = ? AND substr(occurred_at, 1, 10) BETWEEN ? AND ? ORDER BY occurred_at DESC"
   )
-    .bind(gymId, `${from}T00:00:00`, `${to}T23:59:59`)
+    .bind(gymId, from, to)
     .all();
 
   return json({

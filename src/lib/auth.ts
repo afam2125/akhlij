@@ -3,11 +3,70 @@ import { SETTING_KEYS, db } from './db';
 
 const LOCKOUT_STORAGE_KEY = 'akhlij_pin_lockout_v1';
 const AUTH_STORAGE_PREFIX = 'akhlij_auth_config_';
+export const OWNER_PIN_STORAGE_KEY = 'akhlij_owner_pin';
+export const UNLOCKED_AT_STORAGE_KEY = 'akhlij_unlocked_at';
 export const DEFAULT_GYM_ID = 'akhlij';
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 30_000;
 export const MIN_PIN_LENGTH = 4;
 export const MAX_PIN_LENGTH = 6;
+
+export function getSavedOwnerPin(): string | null {
+  try {
+    const val = window.localStorage.getItem(OWNER_PIN_STORAGE_KEY);
+    return val && /^\d{4,6}$/.test(val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveOwnerPinLocal(pin: string): void {
+  try {
+    if (/^\d{4,6}$/.test(pin)) {
+      window.localStorage.setItem(OWNER_PIN_STORAGE_KEY, pin);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearSavedOwnerPin(): void {
+  try {
+    window.localStorage.removeItem(OWNER_PIN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getUnlockedAt(): string | null {
+  try {
+    const val = window.localStorage.getItem(UNLOCKED_AT_STORAGE_KEY);
+    return val && val.length > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveUnlockedAt(iso: string = new Date().toISOString()): void {
+  try {
+    window.localStorage.setItem(UNLOCKED_AT_STORAGE_KEY, iso);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearUnlockedAt(): void {
+  try {
+    window.localStorage.removeItem(UNLOCKED_AT_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSessionUnlockState(): void {
+  clearSavedOwnerPin();
+  clearUnlockedAt();
+}
 
 function getAuthStorageKey(gymId: string = DEFAULT_GYM_ID): string {
   return `${AUTH_STORAGE_PREFIX}${gymId}`;

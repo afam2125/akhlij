@@ -45,7 +45,7 @@ export interface LocalAuthConfig {
   updatedAt: string;
 }
 
-export type CloudSyncStatus = 'synced' | 'pending' | 'offline' | 'syncing';
+export type CloudSyncStatus = 'synced' | 'pending' | 'offline' | 'syncing' | 'error';
 
 export interface CloudSyncMeta {
   gymId: string;
@@ -54,6 +54,7 @@ export interface CloudSyncMeta {
   lastSyncedCloseouts: number;
   lastSyncedTransactions: number;
   lastError: string | null;
+  lastErrorCode?: string | null;
 }
 
 export interface CloudCloseoutRecord {

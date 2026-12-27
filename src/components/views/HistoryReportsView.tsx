@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'framer-motion';
 import {
@@ -68,6 +68,7 @@ type DatePreset =
   | 'thisMonth'
   | 'lastMonth'
   | 'thisYear'
+  | 'all'
   | 'custom';
 
 type ReportTab = 'closeouts' | 'ledger' | 'checkins';
@@ -80,7 +81,9 @@ interface HistoryReportsViewProps {
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
   cloudSnapshot?: CloudSyncSnapshot | null;
   cloudLoading?: boolean;
+  hasOwnerPin?: boolean;
   onRefreshFromCloud?: (fromDate: string, toDate: string) => void;
+  onAutoRefreshFromCloud?: (fromDate: string, toDate: string) => void;
 }
 
 function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
@@ -109,6 +112,9 @@ function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
       const end = `${now.getFullYear()}-12-31`;
       return { start, end };
     }
+    case 'all': {
+      return { start: '2020-01-01', end: `${now.getFullYear() + 1}-12-31` };
+    }
   }
 }
 
@@ -126,7 +132,9 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   onPrintReceipt,
   cloudSnapshot = null,
   cloudLoading = false,
+  hasOwnerPin = false,
   onRefreshFromCloud,
+  onAutoRefreshFromCloud,
 }) => {
   const initialRange = getPresetRange('thisMonth');
   const [preset, setPreset] = useState<DatePreset>('thisMonth');
@@ -135,10 +143,39 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   const [activeTab, setActiveTab] = useState<ReportTab>('closeouts');
   const [checkinQuery, setCheckinQuery] = useState('');
   const [viewSource, setViewSource] = useState<'local' | 'cloud'>('local');
+  const lastCloudTabRef = useRef<'local' | 'cloud'>('local');
 
   // Keep valid chronological range
   const safeStart = startDate <= endDate ? startDate : endDate;
   const safeEnd = startDate <= endDate ? endDate : startDate;
+
+  // Auto-pull when opening Cloud (Live Mobile) tab, and every 60s while tab is visible
+  useEffect(() => {
+    const justOpenedCloud = viewSource === 'cloud' && lastCloudTabRef.current !== 'cloud';
+    lastCloudTabRef.current = viewSource;
+
+    if (viewSource !== 'cloud') return;
+
+    if (justOpenedCloud) {
+      if (hasOwnerPin && onAutoRefreshFromCloud) {
+        onAutoRefreshFromCloud(safeStart, safeEnd);
+      } else if (onRefreshFromCloud && !hasOwnerPin) {
+        onRefreshFromCloud(safeStart, safeEnd);
+      }
+    }
+
+    if (!hasOwnerPin || !onAutoRefreshFromCloud) return;
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        onAutoRefreshFromCloud(safeStart, safeEnd);
+      }
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [viewSource, hasOwnerPin, safeStart, safeEnd, onAutoRefreshFromCloud, onRefreshFromCloud]);
 
   // Widened UTC-buffered bounds for ISO timestamp indexes (guarantees zero midnight timezone loss)
   const isoQueryMin = useMemo(() => `${addDays(safeStart, -1)}T00:00:00.000Z`, [safeStart]);
@@ -423,6 +460,9 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       const range = getPresetRange(nextPreset);
       setStartDate(range.start);
       setEndDate(range.end);
+      if (viewSource === 'cloud' && hasOwnerPin && onAutoRefreshFromCloud) {
+        onAutoRefreshFromCloud(range.start, range.end);
+      }
     }
   };
 
@@ -603,6 +643,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     { key: 'thisMonth', label: t.reports.presetThisMonth },
     { key: 'lastMonth', label: t.reports.presetLastMonth },
     { key: 'thisYear', label: t.reports.presetThisYear },
+    { key: 'all', label: lang === 'ar' ? 'عرض الكل' : 'Voir tout' },
     { key: 'custom', label: t.reports.presetCustom },
   ];
 

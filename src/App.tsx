@@ -53,7 +53,16 @@ import {
   logCheckInWithGuard,
   saveLanguage,
 } from '@/lib/db';
-import { getLocalAuthConfig } from '@/lib/auth';
+import {
+  clearSavedOwnerPin,
+  clearSessionUnlockState,
+  getLocalAuthConfig,
+  getSavedOwnerPin,
+  getUnlockedAt,
+  saveOwnerPinLocal,
+  saveUnlockedAt,
+} from '@/lib/auth';
+import { promptOwnerPin, resolveOwnerPinPrompt } from '@/lib/owner-pin-prompt';
 import {
   CLOUD_GYM_ID,
   computePendingSyncCount,
@@ -126,6 +135,10 @@ export default function App() {
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudSnapshot, setCloudSnapshot] = useState<CloudSyncSnapshot | null>(null);
   const [cloudLoading, setCloudLoading] = useState(false);
+  const cloudLoadingRef = useRef(false);
+  const autoPushTimerRef = useRef<number | null>(null);
+  const autoPushInFlightRef = useRef(false);
+  const lastAutoPushedSignatureRef = useRef<string | null>(null);
   const [pinDialogState, setPinDialogState] = useState<{
     open: boolean;
     mode: 'push' | 'pull';
@@ -175,12 +188,18 @@ export default function App() {
         probe = 'exists';
       }
 
+      const savedOwnerPin = getSavedOwnerPin();
+      const savedUnlockedAt = getUnlockedAt();
+
       if (mounted) {
         setLang(savedLang);
         setAuthConfig(savedAuth);
         setCloudSyncMeta(savedSyncMeta);
         setCloudGymStatus(probe);
-        if (savedAuth?.pilotSkipped) {
+        if (savedOwnerPin) {
+          setSessionPins({ pin: savedOwnerPin, ownerPin: savedOwnerPin });
+        }
+        if (savedAuth?.pilotSkipped || (savedUnlockedAt && (savedAuth?.configured || savedOwnerPin))) {
           setSessionRole('owner');
         } else {
           setSessionRole(null);
@@ -194,6 +213,13 @@ export default function App() {
   }, []);
 
   const handleLockDesk = useCallback(() => {
+    if (autoPushTimerRef.current !== null) {
+      window.clearTimeout(autoPushTimerRef.current);
+      autoPushTimerRef.current = null;
+    }
+    lastAutoPushedSignatureRef.current = null;
+    resolveOwnerPinPrompt(null);
+    clearSessionUnlockState();
     setSessionPins(null);
     setCloudSnapshot(null);
     setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
@@ -316,9 +342,10 @@ export default function App() {
   const cloudSyncStatus: CloudSyncStatus = useMemo(() => {
     if (!isOnline) return 'offline';
     if (cloudSyncing) return 'syncing';
+    if (cloudSyncMeta.lastErrorCode) return 'error';
     if (pendingSyncCount > 0 || !cloudSyncMeta.lastSyncedAt) return 'pending';
     return 'synced';
-  }, [isOnline, cloudSyncing, pendingSyncCount, cloudSyncMeta.lastSyncedAt]);
+  }, [isOnline, cloudSyncing, cloudSyncMeta.lastErrorCode, pendingSyncCount, cloudSyncMeta.lastSyncedAt]);
 
   const runPushSync = useCallback(
     async (pins: SessionPins): Promise<boolean> => {
@@ -350,12 +377,15 @@ export default function App() {
             pendingRange: null,
           });
         } else if (res.unauthorized) {
+          clearSavedOwnerPin();
           setSessionPins(null);
-          setPinDialogState({
-            open: true,
-            mode: 'push',
-            forceFirstReg: false,
-            pendingRange: null,
+          void promptOwnerPin(() => {
+            setPinDialogState({
+              open: true,
+              mode: 'push',
+              forceFirstReg: false,
+              pendingRange: null,
+            });
           });
         }
         return false;
@@ -371,20 +401,29 @@ export default function App() {
       toast.error(t.cloudSync.statusOffline);
       return;
     }
+    const savedOwner = getSavedOwnerPin();
+    const activePin = sessionPins?.pin || savedOwner || '';
+    const activeOwnerPin = sessionPins?.ownerPin || savedOwner || undefined;
     const canPushDirectly =
-      Boolean(sessionPins?.pin) &&
-      (cloudSyncMeta.gymRegistered || Boolean(sessionPins?.ownerPin && sessionPins?.gerantPin));
+      Boolean(activePin) &&
+      (cloudSyncMeta.gymRegistered || Boolean(activeOwnerPin && sessionPins?.gerantPin));
 
-    if (canPushDirectly && sessionPins) {
-      void runPushSync(sessionPins);
+    if (canPushDirectly) {
+      void runPushSync({
+        pin: activePin,
+        ownerPin: activeOwnerPin,
+        gerantPin: sessionPins?.gerantPin,
+      });
       return;
     }
 
-    setPinDialogState({
-      open: true,
-      mode: 'push',
-      forceFirstReg: !cloudSyncMeta.gymRegistered,
-      pendingRange: null,
+    void promptOwnerPin(() => {
+      setPinDialogState({
+        open: true,
+        mode: 'push',
+        forceFirstReg: !cloudSyncMeta.gymRegistered,
+        pendingRange: null,
+      });
     });
   }, [isOnline, sessionPins, cloudSyncMeta.gymRegistered, runPushSync, t]);
 
@@ -394,18 +433,22 @@ export default function App() {
       try {
         const res = await fetchCloudSnapshot(ownerPin, fromDate, toDate, lang);
         if (res.ok && res.snapshot) {
+          saveOwnerPinLocal(ownerPin);
           setCloudSnapshot(res.snapshot);
           toast.success(t.cloudSync.cloudRefreshedToast);
           return true;
         }
         toast.error(res.error || t.cloudSync.statusOffline);
         if (res.unauthorized) {
+          clearSavedOwnerPin();
           setSessionPins((prev) => (prev ? { ...prev, ownerPin: undefined } : null));
-          setPinDialogState({
-            open: true,
-            mode: 'pull',
-            forceFirstReg: false,
-            pendingRange: { from: fromDate, to: toDate },
+          void promptOwnerPin(() => {
+            setPinDialogState({
+              open: true,
+              mode: 'pull',
+              forceFirstReg: false,
+              pendingRange: { from: fromDate, to: toDate },
+            });
           });
         }
         return false;
@@ -422,19 +465,146 @@ export default function App() {
         toast.error(t.cloudSync.statusOffline);
         return;
       }
-      if (sessionPins?.ownerPin) {
-        void runPullCloud(sessionPins.ownerPin, fromDate, toDate);
+      const ownerPin = sessionPins?.ownerPin || getSavedOwnerPin();
+      if (ownerPin) {
+        void runPullCloud(ownerPin, fromDate, toDate);
         return;
       }
-      setPinDialogState({
-        open: true,
-        mode: 'pull',
-        forceFirstReg: false,
-        pendingRange: { from: fromDate, to: toDate },
+      // Mutex-locked prompt: opens only once even across concurrent calls / Strict Mode double-effects
+      void promptOwnerPin(() => {
+        setPinDialogState({
+          open: true,
+          mode: 'pull',
+          forceFirstReg: false,
+          pendingRange: { from: fromDate, to: toDate },
+        });
       });
     },
     [isOnline, sessionPins, runPullCloud, t]
   );
+
+  // Silent background auto-pull for Owner Cloud tab (open + 60s visibility polling)
+  const handleAutoRefreshFromCloud = useCallback(
+    async (fromDate: string, toDate: string) => {
+      const ownerPin = sessionPins?.ownerPin || getSavedOwnerPin();
+      if (!navigator.onLine || !ownerPin || cloudLoadingRef.current) return;
+      cloudLoadingRef.current = true;
+      setCloudLoading(true);
+      try {
+        const res = await fetchCloudSnapshot(ownerPin, fromDate, toDate, lang);
+        if (res.ok && res.snapshot) {
+          setCloudSnapshot(res.snapshot);
+        } else if (res.unauthorized) {
+          clearSavedOwnerPin();
+        }
+      } finally {
+        cloudLoadingRef.current = false;
+        setCloudLoading(false);
+      }
+    },
+    [sessionPins, lang]
+  );
+
+  // Deterministic fingerprint of financial tables to detect saves/edits/deletes automatically
+  const syncDataSignature = useMemo(() => {
+    const latestCloseout = rawCashCloseouts.reduce(
+      (max, c) => (c.closedAt > max ? c.closedAt : max),
+      ''
+    );
+    const latestPayment = rawPayments.reduce(
+      (max, p) => (p.paidAt > max ? p.paidAt : max),
+      ''
+    );
+    const latestExpense = rawExpenses.reduce(
+      (max, e) => (e.spentAt > max ? e.spentAt : max),
+      ''
+    );
+    return `${rawCashCloseouts.length}:${latestCloseout}|${rawPayments.length}:${latestPayment}|${rawExpenses.length}:${latestExpense}`;
+  }, [rawCashCloseouts, rawPayments, rawExpenses]);
+
+  const runSilentAutoPush = useCallback(async () => {
+    if (!navigator.onLine || autoPushInFlightRef.current) return;
+    const savedOwner = getSavedOwnerPin();
+    const activePin = sessionPins?.pin || savedOwner;
+    const activeOwnerPin = sessionPins?.ownerPin || savedOwner || undefined;
+    if (!activePin) return; // Never prompt during background auto-sync if PIN isn't saved
+    const canPush =
+      cloudSyncMeta.gymRegistered || Boolean(activeOwnerPin && sessionPins?.gerantPin);
+    if (!canPush) return;
+
+    autoPushInFlightRef.current = true;
+    setCloudSyncing(true);
+    try {
+      const res = await pushSyncToCloud({
+        pin: activePin,
+        ownerPin: activeOwnerPin,
+        gerantPin: sessionPins?.gerantPin,
+        lang,
+      });
+      setCloudSyncMeta(res.meta);
+      if (res.ok) {
+        lastAutoPushedSignatureRef.current = syncDataSignature;
+      } else if (res.unauthorized) {
+        clearSavedOwnerPin();
+      }
+    } catch (err) {
+      console.error('[cloud-sync] auto-push unexpected error:', err instanceof Error ? err.message : err);
+    } finally {
+      autoPushInFlightRef.current = false;
+      setCloudSyncing(false);
+    }
+  }, [sessionPins, cloudSyncMeta.gymRegistered, lang, syncDataSignature]);
+
+  const scheduleDebouncedAutoPush = useCallback(
+    (delayMs = 2000) => {
+      if (autoPushTimerRef.current !== null) {
+        window.clearTimeout(autoPushTimerRef.current);
+      }
+      autoPushTimerRef.current = window.setTimeout(() => {
+        autoPushTimerRef.current = null;
+        void runSilentAutoPush();
+      }, delayMs);
+    },
+    [runSilentAutoPush]
+  );
+
+  // Auto-push once on login/startup AND 2s debounced after any payment/expense/closeout save
+  useEffect(() => {
+    const hasPin = Boolean(sessionPins?.pin || getSavedOwnerPin());
+    if (!dbReady || sessionRole === null || !hasPin || !isOnline) return;
+    const canPush =
+      cloudSyncMeta.gymRegistered ||
+      Boolean((sessionPins?.ownerPin || getSavedOwnerPin()) && sessionPins?.gerantPin);
+    if (!canPush) return;
+    if (lastAutoPushedSignatureRef.current === syncDataSignature) return;
+
+    scheduleDebouncedAutoPush(2000);
+    return () => {
+      if (autoPushTimerRef.current !== null) {
+        window.clearTimeout(autoPushTimerRef.current);
+        autoPushTimerRef.current = null;
+      }
+    };
+  }, [
+    dbReady,
+    sessionRole,
+    sessionPins,
+    isOnline,
+    cloudSyncMeta.gymRegistered,
+    syncDataSignature,
+    scheduleDebouncedAutoPush,
+  ]);
+
+  // Auto-push whenever internet connectivity returns
+  useEffect(() => {
+    const onOnline = () => {
+      if (dbReady && sessionRole !== null && (sessionPins?.pin || getSavedOwnerPin())) {
+        scheduleDebouncedAutoPush(2000);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [dbReady, sessionRole, sessionPins, scheduleDebouncedAutoPush]);
 
   const handlePinDialogSubmit = useCallback(
     async (values: SyncPinSubmitValues) => {
@@ -443,12 +613,14 @@ export default function App() {
         const ownerPin = values.ownerPin || values.pin;
         const ok = await runPullCloud(ownerPin, range.from, range.to);
         if (ok) {
+          saveOwnerPinLocal(ownerPin);
           setSessionPins((prev) => ({
             pin: prev?.pin || ownerPin,
             gerantPin: prev?.gerantPin,
             ownerPin,
           }));
           setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
+          resolveOwnerPinPrompt(ownerPin);
         }
         return;
       }
@@ -461,11 +633,15 @@ export default function App() {
       setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
       const ok = await runPushSync(nextPins);
       if (ok) {
+        if (nextPins.ownerPin) saveOwnerPinLocal(nextPins.ownerPin);
         setSessionPins((prev) => ({
           pin: nextPins.pin,
           ownerPin: nextPins.ownerPin ?? prev?.ownerPin,
           gerantPin: nextPins.gerantPin ?? prev?.gerantPin,
         }));
+        resolveOwnerPinPrompt(nextPins.ownerPin ?? nextPins.pin);
+      } else {
+        resolveOwnerPinPrompt(null);
       }
     },
     [pinDialogState, todayDate, runPullCloud, runPushSync]
@@ -629,6 +805,10 @@ export default function App() {
           }
           onUnlock={(role, updatedConfig, unlockedPins) => {
             if (updatedConfig) setAuthConfig(updatedConfig);
+            saveUnlockedAt();
+            if (unlockedPins?.ownerPin) {
+              saveOwnerPinLocal(unlockedPins.ownerPin);
+            }
             setSessionPins(unlockedPins ?? null);
             setSessionRole(role);
             setShowPinSetup(false);
@@ -956,6 +1136,8 @@ export default function App() {
               status={cloudSyncStatus}
               pendingCount={pendingSyncCount}
               lastSyncedAt={cloudSyncMeta.lastSyncedAt}
+              errorCode={cloudSyncMeta.lastErrorCode}
+              errorMessage={cloudSyncMeta.lastError}
               lang={lang}
               t={t}
               onSyncNow={handleSyncNow}
@@ -1148,7 +1330,9 @@ export default function App() {
                   onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
                   cloudSnapshot={cloudSnapshot}
                   cloudLoading={cloudLoading}
+                  hasOwnerPin={Boolean(sessionPins?.ownerPin)}
                   onRefreshFromCloud={handleRefreshFromCloud}
+                  onAutoRefreshFromCloud={handleAutoRefreshFromCloud}
                 />
               )}
 
@@ -1333,13 +1517,14 @@ export default function App() {
         firstRegistration={pinDialogState.forceFirstReg || !cloudSyncMeta.gymRegistered}
         busy={cloudSyncing || cloudLoading}
         t={t}
-        onOpenChange={(open) =>
+        onOpenChange={(open) => {
+          if (!open) resolveOwnerPinPrompt(null);
           setPinDialogState((prev) => ({
             ...prev,
             open,
             pendingRange: open ? prev.pendingRange : null,
-          }))
-        }
+          }));
+        }}
         onSubmit={handlePinDialogSubmit}
       />
 

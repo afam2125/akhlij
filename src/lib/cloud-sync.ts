@@ -16,6 +16,28 @@ import { SETTING_KEYS, db } from './db';
 export const CLOUD_GYM_ID = 'akhlij';
 export const CLOUD_GYM_NAME = 'Salle de sport Akhlij';
 export const SYNC_ENDPOINT = '/api/sync';
+export const LAST_SYNCED_STORAGE_KEY = `akhlij_last_synced_at_${CLOUD_GYM_ID}`;
+
+function readLastSyncedAtFromLocalStorage(): string | null {
+  try {
+    const val = window.localStorage.getItem(LAST_SYNCED_STORAGE_KEY);
+    return val && val.length > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastSyncedAtToLocalStorage(iso: string | null): void {
+  try {
+    if (iso) {
+      window.localStorage.setItem(LAST_SYNCED_STORAGE_KEY, iso);
+    } else {
+      window.localStorage.removeItem(LAST_SYNCED_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const DEFAULT_SYNC_META: CloudSyncMeta = {
   gymId: CLOUD_GYM_ID,
@@ -24,6 +46,7 @@ const DEFAULT_SYNC_META: CloudSyncMeta = {
   lastSyncedCloseouts: 0,
   lastSyncedTransactions: 0,
   lastError: null,
+  lastErrorCode: null,
 };
 
 export type CloudGymProbeResult = 'exists' | 'not_found' | 'unavailable';
@@ -63,14 +86,22 @@ export async function probeCloudGymStatus(
 
 export async function getCloudSyncMeta(): Promise<CloudSyncMeta> {
   const entry = await db.settings.get(SETTING_KEYS.CLOUD_SYNC_META);
+  const lsLastSyncedAt = readLastSyncedAtFromLocalStorage();
   if (!entry || !entry.value || typeof entry.value !== 'object') {
-    return { ...DEFAULT_SYNC_META };
+    return { ...DEFAULT_SYNC_META, lastSyncedAt: lsLastSyncedAt };
   }
   const raw = entry.value as Partial<CloudSyncMeta>;
+  const lastSyncedAt =
+    typeof raw.lastSyncedAt === 'string' && raw.lastSyncedAt
+      ? raw.lastSyncedAt
+      : lsLastSyncedAt;
+  if (lastSyncedAt && lastSyncedAt !== lsLastSyncedAt) {
+    writeLastSyncedAtToLocalStorage(lastSyncedAt);
+  }
   return {
     gymId: typeof raw.gymId === 'string' && raw.gymId ? raw.gymId : CLOUD_GYM_ID,
     gymRegistered: Boolean(raw.gymRegistered),
-    lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
+    lastSyncedAt,
     lastSyncedCloseouts:
       typeof raw.lastSyncedCloseouts === 'number' && Number.isFinite(raw.lastSyncedCloseouts)
         ? Math.max(0, raw.lastSyncedCloseouts)
@@ -80,11 +111,15 @@ export async function getCloudSyncMeta(): Promise<CloudSyncMeta> {
         ? Math.max(0, raw.lastSyncedTransactions)
         : 0,
     lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
+    lastErrorCode: typeof raw.lastErrorCode === 'string' ? raw.lastErrorCode : null,
   };
 }
 
 export async function saveCloudSyncMeta(meta: CloudSyncMeta): Promise<void> {
   await db.settings.put({ key: SETTING_KEYS.CLOUD_SYNC_META, value: meta });
+  if (meta.lastSyncedAt) {
+    writeLastSyncedAtToLocalStorage(meta.lastSyncedAt);
+  }
 }
 
 function isoToLocalDay(iso: string): string {
@@ -175,6 +210,20 @@ interface ApiTransactionPayload {
   occurred_at: string;
 }
 
+/** Format any ISO string into consistent local YYYY-MM-DDTHH:MM:SS so PC and D1 date filters match exactly. */
+function toLocalOccurredAt(iso: string, fallbackDay?: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    const day = fallbackDay && /^\d{4}-\d{2}-\d{2}$/.test(fallbackDay) ? fallbackDay : formatLocalDate(new Date());
+    return `${day}T00:00:00`;
+  }
+  const day = formatLocalDate(d);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${day}T${hh}:${mm}:${ss}`;
+}
+
 /** Build deterministic payloads from Dexie records matching functions/api/sync.ts exactly. */
 function buildSyncPayload(input: {
   lang: Language;
@@ -202,9 +251,10 @@ function buildSyncPayload(input: {
     const exp = Number(c.expensesMAD || 0);
     const expected = Number(c.expectedCashMAD || 0);
     const actual = Number(c.realCashMAD || 0);
+    const day = c.date && /^\d{4}-\d{2}-\d{2}$/.test(c.date) ? c.date : isoToLocalDay(c.closedAt);
     return {
-      id: `closeout-${c.id ?? c.closedAt}`,
-      date: c.date || isoToLocalDay(c.closedAt),
+      id: `closeout-${c.id ?? day}`,
+      date: day,
       opening_float: opening,
       cash_payments: cashPay,
       expenses: exp,
@@ -227,7 +277,7 @@ function buildSyncPayload(input: {
       amount: Number(p.amountMAD || 0),
       payment_method: p.paymentMethod || 'cash',
       label,
-      occurred_at: p.paidAt,
+      occurred_at: toLocalOccurredAt(p.paidAt),
     };
   });
 
@@ -238,7 +288,7 @@ function buildSyncPayload(input: {
     amount: Number(e.amountMAD || 0),
     payment_method: 'cash',
     label: e.note?.trim() || e.category,
-    occurred_at: e.spentAt,
+    occurred_at: toLocalOccurredAt(e.spentAt, e.date),
   }));
 
   const transactions = [...paymentTxs, ...expenseTxs].sort((a, b) =>
@@ -248,12 +298,23 @@ function buildSyncPayload(input: {
   return { closeouts, transactions };
 }
 
-async function safeReadJson(res: Response): Promise<Record<string, unknown> | null> {
+async function readJsonWithRaw(
+  res: Response
+): Promise<{ rawText: string; data: Record<string, unknown> | null }> {
+  let rawText = '';
   try {
-    const data: unknown = await res.json();
-    return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+    rawText = await res.text();
   } catch {
-    return null;
+    return { rawText: '', data: null };
+  }
+  try {
+    const parsed: unknown = rawText ? JSON.parse(rawText) : null;
+    return {
+      rawText,
+      data: parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null,
+    };
+  } catch {
+    return { rawText, data: null };
   }
 }
 
@@ -305,13 +366,22 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
       body: JSON.stringify(body),
     });
 
-    const data = await safeReadJson(res);
+    const { rawText, data } = await readJsonWithRaw(res);
+
+    if (!res.ok) {
+      // Log status + response body cleanly (NEVER log PINs or request headers/body)
+      console.error('[cloud-sync] POST /api/sync failed:', res.status, rawText || '(empty body)');
+    }
 
     if (res.status === 401 || res.status === 403) {
       const msg =
         (typeof data?.error === 'string' && data.error) ||
         (input.lang === 'ar' ? 'رمز PIN غير صحيح للمزامنة السحابية.' : 'Code PIN refusé par le serveur.');
-      const nextMeta: CloudSyncMeta = { ...prevMeta, lastError: msg };
+      const nextMeta: CloudSyncMeta = {
+        ...prevMeta,
+        lastError: msg,
+        lastErrorCode: String(res.status),
+      };
       await saveCloudSyncMeta(nextMeta);
       return { ok: false, meta: nextMeta, error: msg, unauthorized: true };
     }
@@ -321,7 +391,11 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
         input.lang === 'ar'
           ? 'خدمة /api/sync غير متاحة على هذا الرابط بعد (تعمل عند النشر على Cloudflare Pages).'
           : 'Point /api/sync introuvable sur cet environnement (disponible après déploiement Cloudflare Pages).';
-      const nextMeta: CloudSyncMeta = { ...prevMeta, lastError: msg };
+      const nextMeta: CloudSyncMeta = {
+        ...prevMeta,
+        lastError: msg,
+        lastErrorCode: String(res.status),
+      };
       await saveCloudSyncMeta(nextMeta);
       return { ok: false, meta: nextMeta, error: msg };
     }
@@ -335,7 +409,11 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
         (input.lang === 'ar'
           ? `فشلت المزامنة (خطأ ${res.status}).`
           : `Échec de synchronisation (HTTP ${res.status}).`);
-      const nextMeta: CloudSyncMeta = { ...prevMeta, lastError: msg };
+      const nextMeta: CloudSyncMeta = {
+        ...prevMeta,
+        lastError: msg,
+        lastErrorCode: String(res.status),
+      };
       await saveCloudSyncMeta(nextMeta);
       return { ok: false, meta: nextMeta, error: msg, needsPinSetup };
     }
@@ -357,6 +435,7 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
       lastSyncedCloseouts: syncedCloseouts,
       lastSyncedTransactions: syncedTransactions,
       lastError: null,
+      lastErrorCode: null,
     };
     await saveCloudSyncMeta(nextMeta);
     return {
@@ -365,12 +444,13 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
       syncedCloseouts,
       syncedTransactions,
     };
-  } catch {
+  } catch (err) {
+    console.error('[cloud-sync] POST /api/sync network error:', err instanceof Error ? err.message : err);
     const msg =
       input.lang === 'ar'
         ? 'تعذر الوصول إلى خادم المزامنة السحابية.'
         : 'Impossible de joindre /api/sync.';
-    const nextMeta: CloudSyncMeta = { ...prevMeta, lastError: msg };
+    const nextMeta: CloudSyncMeta = { ...prevMeta, lastError: msg, lastErrorCode: 'NET' };
     await saveCloudSyncMeta(nextMeta);
     return { ok: false, meta: nextMeta, error: msg };
   }
@@ -530,7 +610,11 @@ export async function fetchCloudSnapshot(
       },
     });
 
-    const data = await safeReadJson(res);
+    const { rawText, data } = await readJsonWithRaw(res);
+
+    if (!res.ok) {
+      console.error('[cloud-sync] GET /api/sync failed:', res.status, rawText || '(empty body)');
+    }
 
     if (res.status === 401 || res.status === 403) {
       return {

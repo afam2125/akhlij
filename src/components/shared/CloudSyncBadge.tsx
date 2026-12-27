@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertCircle,
   Cloud,
   CloudOff,
   CloudUpload,
@@ -19,6 +20,8 @@ interface CloudSyncBadgeProps {
   status: CloudSyncStatus;
   pendingCount: number;
   lastSyncedAt: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
   lang: Language;
   t: Translations;
   onSyncNow: () => void;
@@ -28,40 +31,69 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
   status,
   pendingCount,
   lastSyncedAt,
+  errorCode = null,
+  errorMessage = null,
   lang,
   t,
   onSyncNow,
 }) => {
+  const formatClockHHMM = (iso: string | null): string | null => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleTimeString(lang === 'ar' ? 'ar-MA-u-nu-latn' : 'fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  };
+
+  const syncedClock = formatClockHHMM(lastSyncedAt);
   const statusLabel =
     status === 'syncing'
       ? t.cloudSync.statusSyncing
-      : status === 'offline'
-        ? t.cloudSync.statusOffline
-        : status === 'pending'
-          ? t.cloudSync.statusPending
-          : t.cloudSync.statusSynced;
+      : status === 'error'
+        ? `Sync error: ${errorCode || 'ERR'}`
+        : status === 'offline'
+          ? pendingCount > 0
+            ? lang === 'ar'
+              ? 'بدون إنترنت (معلق)'
+              : 'Offline (pending)'
+            : t.cloudSync.statusOffline
+          : status === 'pending'
+            ? t.cloudSync.statusPending
+            : syncedClock
+              ? `${t.cloudSync.statusSynced} (${syncedClock})`
+              : t.cloudSync.statusSynced;
 
   const badgeTone =
     status === 'synced'
       ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
-      : status === 'pending'
-        ? 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
-        : status === 'syncing'
-          ? 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
-          : 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]';
+      : status === 'error'
+        ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+        : status === 'pending'
+          ? 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+          : status === 'syncing'
+            ? 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
+            : 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]';
 
   const StatusIcon =
     status === 'synced'
       ? CheckCircle2
-      : status === 'pending'
-        ? Clock
-        : status === 'syncing'
-          ? RefreshCw
-          : CloudOff;
+      : status === 'error'
+        ? AlertCircle
+        : status === 'pending'
+          ? Clock
+          : status === 'syncing'
+            ? RefreshCw
+            : CloudOff;
 
-  const tooltip = lastSyncedAt
-    ? t.cloudSync.lastSyncedAt.replace('{time}', formatDateTime(lastSyncedAt, lang))
-    : t.cloudSync.neverSynced;
+  const tooltip =
+    status === 'error' && errorMessage
+      ? `${statusLabel} — ${errorMessage}`
+      : lastSyncedAt
+        ? t.cloudSync.lastSyncedAt.replace('{time}', formatDateTime(lastSyncedAt, lang))
+        : t.cloudSync.neverSynced;
 
   return (
     <div className="inline-flex items-center gap-1.5 shrink-0">
