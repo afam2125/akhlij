@@ -134,11 +134,11 @@ export interface PushSyncInput {
   ownerPin?: string;
   gerantPin?: string;
   lang: Language;
-  closeouts: CashCloseout[];
-  payments: Payment[];
-  expenses: Expense[];
-  members: Member[];
-  sportsPlans: SportPlan[];
+  closeouts?: CashCloseout[];
+  payments?: Payment[];
+  expenses?: Expense[];
+  members?: Member[];
+  sportsPlans?: SportPlan[];
 }
 
 export interface PushSyncResult {
@@ -176,7 +176,14 @@ interface ApiTransactionPayload {
 }
 
 /** Build deterministic payloads from Dexie records matching functions/api/sync.ts exactly. */
-function buildSyncPayload(input: PushSyncInput): {
+function buildSyncPayload(input: {
+  lang: Language;
+  closeouts: CashCloseout[];
+  payments: Payment[];
+  expenses: Expense[];
+  members: Member[];
+  sportsPlans: SportPlan[];
+}): {
   closeouts: ApiCloseoutPayload[];
   transactions: ApiTransactionPayload[];
 } {
@@ -261,7 +268,23 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
     };
   }
 
-  const { closeouts, transactions } = buildSyncPayload(input);
+  // Always read the latest committed records directly from Dexie if not explicitly supplied
+  const [closeoutsRaw, paymentsRaw, expensesRaw, membersRaw, sportsPlansRaw] = await Promise.all([
+    input.closeouts ? Promise.resolve(input.closeouts) : db.cashCloseouts.toArray(),
+    input.payments ? Promise.resolve(input.payments) : db.payments.toArray(),
+    input.expenses ? Promise.resolve(input.expenses) : db.expenses.toArray(),
+    input.members ? Promise.resolve(input.members) : db.members.toArray(),
+    input.sportsPlans ? Promise.resolve(input.sportsPlans) : db.sportsPlans.toArray(),
+  ]);
+
+  const { closeouts, transactions } = buildSyncPayload({
+    lang: input.lang,
+    closeouts: closeoutsRaw,
+    payments: paymentsRaw,
+    expenses: expensesRaw,
+    members: membersRaw,
+    sportsPlans: sportsPlansRaw,
+  });
   const body: Record<string, unknown> = {
     gymId: CLOUD_GYM_ID,
     gymName: CLOUD_GYM_NAME,

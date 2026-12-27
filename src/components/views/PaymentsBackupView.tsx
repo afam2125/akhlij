@@ -362,7 +362,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
               {cloudSyncMeta?.lastSyncedAt && (
                 <span
                   className={cn(
-                    'hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold font-num tabular-nums whitespace-nowrap',
+                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold font-num tabular-nums whitespace-nowrap',
                     cloudSyncStatus === 'synced'
                       ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
                       : cloudSyncStatus === 'offline'

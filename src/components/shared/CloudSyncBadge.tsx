@@ -85,8 +85,8 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
         type="button"
         onClick={onSyncNow}
         disabled={status === 'syncing' || status === 'offline'}
-        title={`${t.cloudSync.syncNowBtn} — ${tooltip}`}
-        aria-label={t.cloudSync.syncNowBtn}
+        title={`${t.cloudSync.syncToCloudBtn} — ${tooltip}`}
+        aria-label={t.cloudSync.syncToCloudBtn}
         className={cn(
           'inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-extrabold transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed',
           status === 'pending'

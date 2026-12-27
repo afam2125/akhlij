@@ -329,11 +329,6 @@ export default function App() {
           ownerPin: pins.ownerPin,
           gerantPin: pins.gerantPin,
           lang,
-          closeouts: rawCashCloseouts,
-          payments: rawPayments,
-          expenses: rawExpenses,
-          members: rawMembers,
-          sportsPlans,
         });
         setCloudSyncMeta(res.meta);
 
@@ -368,7 +363,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [lang, rawCashCloseouts, rawPayments, rawExpenses, rawMembers, sportsPlans, t]
+    [lang, t]
   );
 
   const handleSyncNow = useCallback(() => {
