@@ -26,6 +26,41 @@ const DEFAULT_SYNC_META: CloudSyncMeta = {
   lastError: null,
 };
 
+export type CloudGymProbeResult = 'exists' | 'not_found' | 'unavailable';
+
+/**
+ * Lightweight startup probe to check whether the gym is already initialized in D1.
+ * Returns 'not_found' ONLY when GET /api/sync returns a JSON 404 response.
+ */
+export async function probeCloudGymStatus(
+  gymId: string = CLOUD_GYM_ID,
+  timeoutMs = 4000
+): Promise<CloudGymProbeResult> {
+  if (!navigator.onLine) return 'unavailable';
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const params = new URLSearchParams({ gymId });
+    const res = await fetch(`${SYNC_ENDPOINT}?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (res.status === 401 || res.status === 403 || res.status === 200) {
+      return 'exists';
+    }
+    if (res.status === 404) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) return 'not_found';
+    }
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function getCloudSyncMeta(): Promise<CloudSyncMeta> {
   const entry = await db.settings.get(SETTING_KEYS.CLOUD_SYNC_META);
   if (!entry || !entry.value || typeof entry.value !== 'object') {
@@ -109,13 +144,42 @@ export interface PushSyncInput {
 export interface PushSyncResult {
   ok: boolean;
   meta: CloudSyncMeta;
+  syncedCloseouts?: number;
+  syncedTransactions?: number;
   error?: string;
   needsPinSetup?: boolean;
   unauthorized?: boolean;
 }
 
-/** Build deterministic payloads from Dexie records for POST /api/sync. */
-function buildSyncPayload(input: PushSyncInput) {
+/** Exact closeout row shape expected by functions/api/sync.ts POST */
+interface ApiCloseoutPayload {
+  id: string;
+  date: string;
+  opening_float: number;
+  cash_payments: number;
+  expenses: number;
+  expected_cash: number;
+  actual_cash: number;
+  variance: number;
+  notes: string;
+}
+
+/** Exact transaction row shape expected by functions/api/sync.ts POST */
+interface ApiTransactionPayload {
+  id: string;
+  type: 'payment' | 'expense';
+  category: string;
+  amount: number;
+  payment_method: string;
+  label: string;
+  occurred_at: string;
+}
+
+/** Build deterministic payloads from Dexie records matching functions/api/sync.ts exactly. */
+function buildSyncPayload(input: PushSyncInput): {
+  closeouts: ApiCloseoutPayload[];
+  transactions: ApiTransactionPayload[];
+} {
   const memberMap = new Map<number, Member>();
   for (const m of input.members) {
     if (typeof m.id === 'number') memberMap.set(m.id, m);
@@ -125,48 +189,53 @@ function buildSyncPayload(input: PushSyncInput) {
     if (typeof sp.id === 'number') planMap.set(sp.id, sp);
   }
 
-  const closeouts: CloudCloseoutRecord[] = input.closeouts.map((c) => ({
-    id: `closeout-${c.id ?? c.closedAt}`,
-    date: c.date || isoToLocalDay(c.closedAt),
-    openingFloatMAD: Number(c.openingFloatMAD || 0),
-    cashPaymentsMAD: Number(c.cashPaymentsMAD || 0),
-    expensesMAD: Number(c.expensesMAD || 0),
-    expectedCashMAD: Number(c.expectedCashMAD || 0),
-    realCashMAD: Number(c.realCashMAD || 0),
-    varianceMAD: Number(c.realCashMAD || 0) - Number(c.expectedCashMAD || 0),
-    note: c.note?.trim() || '',
-    closedAt: c.closedAt,
-  }));
-
-  const paymentTxs: CloudTransactionRecord[] = input.payments.map((p) => {
-    const member = memberMap.get(p.memberId);
-    const sp = planMap.get(p.sportPlanId);
+  const closeouts: ApiCloseoutPayload[] = input.closeouts.map((c) => {
+    const opening = Number(c.openingFloatMAD || 0);
+    const cashPay = Number(c.cashPaymentsMAD || 0);
+    const exp = Number(c.expensesMAD || 0);
+    const expected = Number(c.expectedCashMAD || 0);
+    const actual = Number(c.realCashMAD || 0);
     return {
-      id: `payment-${p.id ?? p.paidAt}`,
-      type: 'payment',
-      date: isoToLocalDay(p.paidAt),
-      amountMAD: Number(p.amountMAD || 0),
-      category: getSportDisplayName(sp, input.lang),
-      description: member ? `${member.fullName} (${member.memberCode})` : `#${p.memberId}`,
-      paymentMethod: p.paymentMethod,
-      notes: p.notes?.trim() || '',
-      createdAt: p.paidAt,
+      id: `closeout-${c.id ?? c.closedAt}`,
+      date: c.date || isoToLocalDay(c.closedAt),
+      opening_float: opening,
+      cash_payments: cashPay,
+      expenses: exp,
+      expected_cash: expected,
+      actual_cash: actual,
+      variance: actual - expected,
+      notes: c.note?.trim() || '',
     };
   });
 
-  const expenseTxs: CloudTransactionRecord[] = input.expenses.map((e) => ({
+  const paymentTxs: ApiTransactionPayload[] = input.payments.map((p) => {
+    const member = memberMap.get(p.memberId);
+    const sp = planMap.get(p.sportPlanId);
+    const memberLabel = member ? `${member.fullName} (${member.memberCode})` : `#${p.memberId}`;
+    const label = p.notes?.trim() ? `${memberLabel} — ${p.notes.trim()}` : memberLabel;
+    return {
+      id: `payment-${p.id ?? p.paidAt}`,
+      type: 'payment',
+      category: getSportDisplayName(sp, input.lang),
+      amount: Number(p.amountMAD || 0),
+      payment_method: p.paymentMethod || 'cash',
+      label,
+      occurred_at: p.paidAt,
+    };
+  });
+
+  const expenseTxs: ApiTransactionPayload[] = input.expenses.map((e) => ({
     id: `expense-${e.id ?? e.spentAt}`,
     type: 'expense',
-    date: e.date || isoToLocalDay(e.spentAt),
-    amountMAD: Number(e.amountMAD || 0),
     category: e.category,
-    description: e.note?.trim() || e.category,
-    notes: e.note?.trim() || '',
-    createdAt: e.spentAt,
+    amount: Number(e.amountMAD || 0),
+    payment_method: 'cash',
+    label: e.note?.trim() || e.category,
+    occurred_at: e.spentAt,
   }));
 
   const transactions = [...paymentTxs, ...expenseTxs].sort((a, b) =>
-    a.createdAt.localeCompare(b.createdAt)
+    a.occurred_at.localeCompare(b.occurred_at)
   );
 
   return { closeouts, transactions };
@@ -248,17 +317,31 @@ export async function pushSyncToCloud(input: PushSyncInput): Promise<PushSyncRes
       return { ok: false, meta: nextMeta, error: msg, needsPinSetup };
     }
 
+    const syncedCloseouts =
+      typeof data?.syncedCloseouts === 'number' && Number.isFinite(data.syncedCloseouts)
+        ? data.syncedCloseouts
+        : closeouts.length;
+    const syncedTransactions =
+      typeof data?.syncedTransactions === 'number' && Number.isFinite(data.syncedTransactions)
+        ? data.syncedTransactions
+        : transactions.length;
+
     const syncedAt = new Date().toISOString();
     const nextMeta: CloudSyncMeta = {
       gymId: CLOUD_GYM_ID,
       gymRegistered: true,
       lastSyncedAt: syncedAt,
-      lastSyncedCloseouts: closeouts.length,
-      lastSyncedTransactions: transactions.length,
+      lastSyncedCloseouts: syncedCloseouts,
+      lastSyncedTransactions: syncedTransactions,
       lastError: null,
     };
     await saveCloudSyncMeta(nextMeta);
-    return { ok: true, meta: nextMeta };
+    return {
+      ok: true,
+      meta: nextMeta,
+      syncedCloseouts,
+      syncedTransactions,
+    };
   } catch {
     const msg =
       input.lang === 'ar'
@@ -286,21 +369,30 @@ function asStr(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
 }
 
-/** Normalize cloud closeout rows defensively from D1 JSON response. */
+/** Normalize cloud closeout rows defensively from D1 JSON response (supports functions/api/sync.ts snake_case columns). */
 function normalizeCloseouts(raw: unknown): CloudCloseoutRecord[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map((item, idx) => {
-      const opening = asNum(item.openingFloatMAD ?? item.opening_float_mad ?? item.openingFloat);
-      const cashPay = asNum(item.cashPaymentsMAD ?? item.cash_payments_mad ?? item.cashPayments);
-      const exp = asNum(item.expensesMAD ?? item.expenses_mad ?? item.expenses);
+      const opening = asNum(
+        item.opening_float ?? item.openingFloatMAD ?? item.opening_float_mad ?? item.openingFloat
+      );
+      const cashPay = asNum(
+        item.cash_payments ?? item.cashPaymentsMAD ?? item.cash_payments_mad ?? item.cashPayments
+      );
+      const exp = asNum(item.expenses ?? item.expensesMAD ?? item.expenses_mad);
       const expected = asNum(
-        item.expectedCashMAD ?? item.expected_cash_mad ?? item.expectedCash,
+        item.expected_cash ?? item.expectedCashMAD ?? item.expected_cash_mad ?? item.expectedCash,
         opening + cashPay - exp
       );
-      const real = asNum(item.realCashMAD ?? item.real_cash_mad ?? item.realCash);
-      const closedAt = asStr(item.closedAt ?? item.closed_at ?? item.createdAt ?? item.date, new Date().toISOString());
+      const real = asNum(
+        item.actual_cash ?? item.realCashMAD ?? item.real_cash_mad ?? item.realCash
+      );
+      const closedAt = asStr(
+        item.updated_at ?? item.closedAt ?? item.closed_at ?? item.createdAt ?? item.date,
+        new Date().toISOString()
+      );
       return {
         id: asStr(item.id, `cloud-c-${idx}`),
         date: asStr(item.date, isoToLocalDay(closedAt)),
@@ -309,15 +401,15 @@ function normalizeCloseouts(raw: unknown): CloudCloseoutRecord[] {
         expensesMAD: exp,
         expectedCashMAD: expected,
         realCashMAD: real,
-        varianceMAD: asNum(item.varianceMAD ?? item.variance_mad ?? item.variance, real - expected),
-        note: asStr(item.note ?? item.notes, ''),
+        varianceMAD: asNum(item.variance ?? item.varianceMAD ?? item.variance_mad, real - expected),
+        note: asStr(item.notes ?? item.note, ''),
         closedAt,
       };
     })
-    .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
+    .sort((a, b) => b.date.localeCompare(a.date) || b.closedAt.localeCompare(a.closedAt));
 }
 
-/** Normalize cloud transactions defensively (supports unified `transactions` or split `payments`/`expenses`). */
+/** Normalize cloud transactions defensively (supports unified `transactions` from functions/api/sync.ts or split `payments`/`expenses`). */
 function normalizeTransactions(data: Record<string, unknown>): CloudTransactionRecord[] {
   const unified: CloudTransactionRecord[] = [];
 
@@ -328,17 +420,17 @@ function normalizeTransactions(data: Record<string, unknown>): CloudTransactionR
       const rawType = asStr(item.type ?? item.kind).toLowerCase();
       const isExpense = rawType === 'expense' || rawType === 'out' || rawType === 'depense';
       const createdAt = asStr(
-        item.createdAt ?? item.created_at ?? item.paidAt ?? item.spentAt ?? item.date,
+        item.occurred_at ?? item.createdAt ?? item.created_at ?? item.paidAt ?? item.spentAt ?? item.date,
         new Date().toISOString()
       );
       unified.push({
         id: asStr(item.id, `cloud-tx-${i}`),
         type: isExpense ? 'expense' : 'payment',
         date: asStr(item.date, isoToLocalDay(createdAt)),
-        amountMAD: Math.abs(asNum(item.amountMAD ?? item.amount_mad ?? item.amount)),
+        amountMAD: Math.abs(asNum(item.amount ?? item.amountMAD ?? item.amount_mad)),
         category: asStr(item.category, isExpense ? 'other' : ''),
-        description: asStr(item.description ?? item.label ?? item.memberName, isExpense ? 'Dépense' : 'Paiement'),
-        paymentMethod: asStr(item.paymentMethod ?? item.payment_method, ''),
+        description: asStr(item.label ?? item.description ?? item.memberName, isExpense ? 'Dépense' : 'Paiement'),
+        paymentMethod: asStr(item.payment_method ?? item.paymentMethod, ''),
         notes: asStr(item.notes ?? item.note, ''),
         createdAt,
       });

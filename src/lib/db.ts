@@ -158,7 +158,7 @@ export class AkhlijGymDB extends Dexie {
 
 export const db = new AkhlijGymDB();
 
-/** Ensure default sports plans exist, and seed 8 Moroccan demo members on first launch only. */
+/** Ensure default sports plans & opening float setting exist. NEVER auto-seeds demo members, transactions, or closeouts. */
 export async function ensureSeeded(): Promise<void> {
   const planCount = await db.sportsPlans.count();
   if (planCount === 0) {
@@ -169,19 +169,18 @@ export async function ensureSeeded(): Promise<void> {
   if (!openingEntry) {
     await db.settings.put({ key: SETTING_KEYS.OPENING_FLOAT, value: 0 });
   }
+}
 
-  const seededV2 = await db.settings.get(SETTING_KEYS.HAS_SEEDED_V2);
-  if (seededV2?.value === true) {
-    return;
-  }
-
-  const memberCount = await db.members.count();
-  if (memberCount > 0) {
-    await db.settings.put({ key: SETTING_KEYS.HAS_SEEDED_V2, value: true });
-    return;
-  }
-
-  await seedDemoData();
+/** Check whether any operational records already exist locally in Dexie. */
+export async function hasAnyLocalRecords(): Promise<boolean> {
+  const [members, payments, checkins, expenses, closeouts] = await Promise.all([
+    db.members.count(),
+    db.payments.count(),
+    db.checkins.count(),
+    db.expenses.count(),
+    db.cashCloseouts.count(),
+  ]);
+  return members + payments + checkins + expenses + closeouts > 0;
 }
 
 /** Seed 8 realistic Moroccan members (mix of Adults/Kids, sports, statuses) + sample today cash activity. */

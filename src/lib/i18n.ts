@@ -462,8 +462,11 @@ export interface Translations {
     statusOffline: string;
     statusSyncing: string;
     syncNowBtn: string;
+    syncToCloudBtn: string;
     refreshCloudBtn: string;
     syncedToast: string;
+    syncedCountsToast: string;
+    lastSyncedCountsLabel: string;
     cloudRefreshedToast: string;
     pendingCountHint: string;
     neverSynced: string;
@@ -762,12 +765,12 @@ export const translations: Record<Language, Translations> = {
       restoreConfirmBtn: 'استبدال واستعادة الآن',
       restoreSuccessToast: 'تمت استعادة البيانات بنجاح',
       demoSectionTitle: 'البيانات التجريبية',
-      demoSectionBody: 'أُضيفت 8 أسماء تجريبية عند أول تشغيل. يمكنك مسحها بالكامل عندما تبدأ الإدخال الفعلي.',
+      demoSectionBody: 'لا يتم تحميل أي بيانات وهمية تلقائياً. يمكنك تحميل 8 أسماء تجريبية للاختبار فقط أو مسحها لبدء الإدخال الفعلي.',
       clearDemoBtn: 'مسح البيانات التجريبية',
       clearDemoConfirmTitle: 'مسح جميع البيانات؟',
       clearDemoConfirmBody: 'سيتم حذف المنخرطين والأداءات والمصاريف وسجل الحضور وإغلاقات الصندوق. ستبقى إعدادات الرياضات والأثمنة محفوظة.',
       clearDemoSuccessToast: 'تم مسح البيانات بنجاح، القاعة جاهزة للإدخال الفعلي',
-      loadDemoBtn: 'تحميل 8 أسماء تجريبية',
+      loadDemoBtn: 'تحميل بيانات تجريبية',
       loadDemoSuccessToast: 'تم تحميل البيانات التجريبية بنجاح',
     },
     settings: {
@@ -972,8 +975,11 @@ export const translations: Record<Language, Translations> = {
       statusOffline: 'بدون إنترنت',
       statusSyncing: 'جاري المزامنة...',
       syncNowBtn: 'مزامنة الآن',
+      syncToCloudBtn: 'مزامنة إلى السحابة',
       refreshCloudBtn: 'تحديث من السحابة',
       syncedToast: 'تمت مزامنة السجلات مع السحابة بنجاح',
+      syncedCountsToast: 'تمت المزامنة: {c} إغلاق و {t} عملية مالية',
+      lastSyncedCountsLabel: 'آخر مزامنة: {c} إغلاق · {t} عملية مالية',
       cloudRefreshedToast: 'تم تحديث الأرقام الحية من السحابة',
       pendingCountHint: '{n} سجل بانتظار الرفع',
       neverSynced: 'لم تتم المزامنة بعد',
@@ -1270,12 +1276,12 @@ export const translations: Record<Language, Translations> = {
       restoreConfirmBtn: 'Remplacer et restaurer',
       restoreSuccessToast: 'Base restaurée avec succès',
       demoSectionTitle: 'Données de démonstration',
-      demoSectionBody: '8 adhérents marocains sont chargés au premier lancement. Effacez-les pour démarrer la vraie saisie.',
+      demoSectionBody: 'Aucune donnée fictive n’est chargée automatiquement au démarrage. Vous pouvez charger des exemples manuellement pour tester.',
       clearDemoBtn: 'Effacer les données démo',
       clearDemoConfirmTitle: 'Vider toutes les données ?',
       clearDemoConfirmBody: 'Adhérents, paiements, dépenses, clôtures et pointages seront effacés. Vos sports et tarifs resteront conservés.',
       clearDemoSuccessToast: 'Données effacées, prêt pour la saisie réelle',
-      loadDemoBtn: 'Charger 8 exemples',
+      loadDemoBtn: 'Charger données démo',
       loadDemoSuccessToast: 'Données de démonstration ajoutées',
     },
     settings: {
@@ -1480,8 +1486,11 @@ export const translations: Record<Language, Translations> = {
       statusOffline: 'Offline',
       statusSyncing: 'Sync...',
       syncNowBtn: 'Sync Now',
+      syncToCloudBtn: 'Synchroniser vers le Cloud',
       refreshCloudBtn: 'Refresh from Cloud',
       syncedToast: 'Données synchronisées avec le cloud D1',
+      syncedCountsToast: 'Synchronisé : {c} clôture(s) et {t} transaction(s)',
+      lastSyncedCountsLabel: 'Dernière sync : {c} clôture(s) · {t} transaction(s)',
       cloudRefreshedToast: 'Données live récupérées depuis le cloud',
       pendingCountHint: '{n} élément(s) en attente',
       neverSynced: 'Jamais synchronisé',

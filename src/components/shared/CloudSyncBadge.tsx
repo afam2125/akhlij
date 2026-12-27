@@ -203,6 +203,13 @@ export const CloudSyncSettingsCard: React.FC<CloudSyncSettingsCardProps> = ({
                 .replace('{c}', String(closeoutsCount))
                 .replace('{t}', String(transactionsCount))}
             </p>
+            {meta.lastSyncedAt && (
+              <p className="font-num tabular-nums text-xs font-semibold text-[var(--accent-cyan)] mt-1">
+                {t.cloudSync.lastSyncedCountsLabel
+                  .replace('{c}', String(meta.lastSyncedCloseouts))
+                  .replace('{t}', String(meta.lastSyncedTransactions))}
+              </p>
+            )}
           </div>
         </div>
 
@@ -220,7 +227,7 @@ export const CloudSyncSettingsCard: React.FC<CloudSyncSettingsCardProps> = ({
             disabled={status === 'syncing' || status === 'offline'}
           >
             <CloudUpload className={cn('h-4.5 w-4.5', status === 'syncing' && 'animate-pulse')} />
-            <span>{status === 'syncing' ? t.cloudSync.statusSyncing : t.cloudSync.syncNowBtn}</span>
+            <span>{status === 'syncing' ? t.cloudSync.statusSyncing : t.cloudSync.syncToCloudBtn}</span>
           </Button>
         </div>
       </CardContent>

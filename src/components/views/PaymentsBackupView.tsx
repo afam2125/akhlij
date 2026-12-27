@@ -2,12 +2,17 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calculator,
+  CheckCircle2,
+  Clock,
+  CloudOff,
+  CloudUpload,
   Database,
   Download,
   FileSpreadsheet,
   MinusCircle,
   Plus,
   Receipt,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Upload,
@@ -16,6 +21,8 @@ import { toast } from 'sonner';
 import type {
   BackupPayload,
   CashCloseout,
+  CloudSyncMeta,
+  CloudSyncStatus,
   Expense,
   Language,
   MemberWithSummary,
@@ -55,6 +62,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
+import { CloudSyncSettingsCard } from '@/components/shared/CloudSyncBadge';
 import { cn } from '@/lib/utils';
 
 interface PaymentsBackupViewProps {
@@ -70,6 +78,10 @@ interface PaymentsBackupViewProps {
   onOpenRenewForMember: (member: MemberWithSummary) => void;
   onOpenExpenseDrawer: () => void;
   onOpenCloseoutDrawer: () => void;
+  cloudSyncMeta?: CloudSyncMeta;
+  cloudSyncStatus?: CloudSyncStatus;
+  cloudPendingCount?: number;
+  onSyncNow?: () => void;
 }
 
 export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
@@ -85,6 +97,10 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   onOpenRenewForMember,
   onOpenExpenseDrawer,
   onOpenCloseoutDrawer,
+  cloudSyncMeta,
+  cloudSyncStatus = 'pending',
+  cloudPendingCount = 0,
+  onSyncNow,
 }) => {
   const isOwner = userRole === 'owner';
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -326,19 +342,77 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   return (
     <div className="space-y-5">
       <Tabs defaultValue="ledger" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-        <TabsList>
-          <TabsTrigger value="ledger" className="rounded-lg">
-            {t.payments.tabLedger}
-          </TabsTrigger>
-          <TabsTrigger value="expenses" className="rounded-lg">
-            {t.payments.tabExpenses}
-          </TabsTrigger>
-          {isOwner && (
-            <TabsTrigger value="backup" className="rounded-lg">
-              {t.payments.tabBackup}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList>
+            <TabsTrigger value="ledger" className="rounded-lg">
+              {t.payments.tabLedger}
             </TabsTrigger>
+            <TabsTrigger value="expenses" className="rounded-lg">
+              {t.payments.tabExpenses}
+            </TabsTrigger>
+            {isOwner && (
+              <TabsTrigger value="backup" className="rounded-lg">
+                {t.payments.tabBackup}
+              </TabsTrigger>
+            )}
+          </TabsList>
+
+          {onSyncNow && (
+            <div className="flex flex-wrap items-center gap-2">
+              {cloudSyncMeta?.lastSyncedAt && (
+                <span
+                  className={cn(
+                    'hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold font-num tabular-nums whitespace-nowrap',
+                    cloudSyncStatus === 'synced'
+                      ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                      : cloudSyncStatus === 'offline'
+                        ? 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'
+                        : 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                  )}
+                >
+                  {cloudSyncStatus === 'synced' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : cloudSyncStatus === 'offline' ? (
+                    <CloudOff className="h-3.5 w-3.5 shrink-0" />
+                  ) : cloudSyncStatus === 'syncing' ? (
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {t.cloudSync.lastSyncedCountsLabel
+                      .replace('{c}', String(cloudSyncMeta.lastSyncedCloseouts))
+                      .replace('{t}', String(cloudSyncMeta.lastSyncedTransactions))}
+                  </span>
+                </span>
+              )}
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onSyncNow}
+                disabled={cloudSyncStatus === 'syncing' || cloudSyncStatus === 'offline'}
+                className={cn(
+                  'h-10 rounded-xl px-3.5 font-extrabold border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)] hover:text-[#041016]',
+                  cloudSyncStatus === 'pending' &&
+                    'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] hover:bg-[var(--accent-volt)] hover:text-[var(--accent-volt-ink)]'
+                )}
+              >
+                {cloudSyncStatus === 'syncing' ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CloudUpload className="h-4 w-4" />
+                )}
+                <span>
+                  {cloudSyncStatus === 'syncing'
+                    ? t.cloudSync.statusSyncing
+                    : t.cloudSync.syncToCloudBtn}
+                </span>
+              </Button>
+            </div>
           )}
-        </TabsList>
+        </div>
 
         {/* Tab 1: Payments Ledger */}
         <TabsContent value="ledger" className="space-y-4">
@@ -655,6 +729,19 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
         {/* Tab 3: Backup, CSV Exports & Clear Demo Data (Owner only) */}
         {isOwner && (
         <TabsContent value="backup" className="space-y-5 max-w-3xl">
+          {cloudSyncMeta && onSyncNow && (
+            <CloudSyncSettingsCard
+              meta={cloudSyncMeta}
+              status={cloudSyncStatus}
+              pendingCount={cloudPendingCount}
+              closeoutsCount={cashCloseouts.length}
+              transactionsCount={payments.length + expenses.length}
+              lang={lang}
+              t={t}
+              onSyncNow={onSyncNow}
+            />
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">

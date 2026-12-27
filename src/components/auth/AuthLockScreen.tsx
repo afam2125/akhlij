@@ -37,6 +37,8 @@ import {
   verifyRecoveryCode,
   verifyRolePin,
 } from '@/lib/auth';
+import { fetchCloudSnapshot, type CloudGymProbeResult } from '@/lib/cloud-sync';
+import { todayISO } from '@/lib/business-logic';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/button';
@@ -64,6 +66,7 @@ interface AuthLockScreenProps {
   authConfig: LocalAuthConfig | null;
   initialMode: 'unlock' | 'setup';
   isFirstRun?: boolean;
+  cloudGymStatus?: CloudGymProbeResult;
   lang: Language;
   t: Translations;
   onSwitchLang: (lang: Language) => void;
@@ -78,6 +81,7 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
   authConfig,
   initialMode,
   isFirstRun = false,
+  cloudGymStatus = 'unavailable',
   lang,
   t,
   onSwitchLang,
@@ -185,9 +189,59 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
   }, [verifying, unlockTick]);
 
   const handleSubmitPin = useCallback(async () => {
-    if (!authConfig?.configured || isLockedOut || verifying || unlockTick) return;
+    if (isLockedOut || verifying || unlockTick) return;
     if (!isValidPinFormat(pin)) {
       triggerShake(t.auth.setupPinInvalid);
+      return;
+    }
+
+    // Fresh device where gym already exists in D1 (no local auth hashes yet): verify Owner PIN against GET /api/sync
+    if (!authConfig?.configured) {
+      if (selectedRole !== 'owner') {
+        triggerShake(
+          lang === 'ar'
+            ? 'على جهاز جديد، يرجى الدخول أولاً برمز المالك (Owner PIN).'
+            : 'Sur un nouvel appareil, connectez-vous d’abord avec le PIN Owner.'
+        );
+        return;
+      }
+      setVerifying(true);
+      try {
+        const today = todayISO();
+        const res = await fetchCloudSnapshot(pin, today, today, lang);
+        if (res.ok) {
+          clearFailedAttempts();
+          setLockoutState({ failedCount: 0, lockedUntilMs: 0 });
+          setPinError(null);
+          setUnlockTick(true);
+          const verifiedPin = pin;
+          window.setTimeout(() => {
+            onUnlock('owner', undefined, { pin: verifiedPin, ownerPin: verifiedPin });
+          }, 200);
+        } else if (res.unauthorized) {
+          const nextLock = recordFailedAttempt();
+          setLockoutState(nextLock);
+          setPin('');
+          setLastTypedIndex(null);
+          if (nextLock.lockedUntilMs > Date.now()) {
+            const secs = Math.ceil((nextLock.lockedUntilMs - Date.now()) / 1000);
+            setRemainingSeconds(secs);
+            triggerShake(t.auth.lockoutBanner.replace('{s}', String(secs)));
+          } else {
+            const left = Math.max(0, MAX_FAILED_ATTEMPTS - nextLock.failedCount);
+            triggerShake(`${t.auth.wrongPinError} · ${t.auth.attemptsLeft.replace('{n}', String(left))}`);
+          }
+        } else {
+          triggerShake(
+            res.error ||
+              (lang === 'ar'
+                ? 'تعذر التحقق من الرمز عبر السحابة.'
+                : 'Impossible de vérifier le PIN via le cloud.')
+          );
+        }
+      } finally {
+        setVerifying(false);
+      }
       return;
     }
 
@@ -227,7 +281,7 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
     } finally {
       setVerifying(false);
     }
-  }, [authConfig, isLockedOut, verifying, unlockTick, pin, selectedRole, triggerShake, t, onUnlock]);
+  }, [authConfig, isLockedOut, verifying, unlockTick, pin, selectedRole, triggerShake, t, onUnlock, lang]);
 
   // Full physical keyboard support in Unlock mode
   useEffect(() => {
@@ -715,8 +769,17 @@ export const AuthLockScreen: React.FC<AuthLockScreenProps> = ({
                   <span>{verifying ? t.common.loading : t.auth.keySubmit}</span>
                 </Button>
 
-                {/* Forgot / Reset PIN link */}
-                <div className="text-center pt-1">
+                {/* Forgot / Reset PIN link + optional offline initial setup trigger */}
+                <div className="flex flex-col items-center gap-2 pt-1">
+                  {!authConfig?.configured && cloudGymStatus === 'unavailable' && (
+                    <button
+                      type="button"
+                      onClick={() => setScreenMode('setup')}
+                      className="text-xs font-extrabold text-[var(--accent-cyan)] hover:text-[var(--accent-volt)] underline-offset-4 hover:underline transition-colors cursor-pointer"
+                    >
+                      {t.auth.setupPinsCta}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Database,
   Dumbbell,
   Pencil,
   Plus,
@@ -24,7 +25,7 @@ import {
   formatMAD,
   getPriceForDuration,
 } from '@/lib/business-logic';
-import { DEFAULT_SPORTS_PLANS, db } from '@/lib/db';
+import { DEFAULT_SPORTS_PLANS, db, seedDemoData } from '@/lib/db';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,6 +102,19 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
   const [form, setForm] = useState<Omit<SportPlan, 'id'>>(EMPTY_FORM);
   const [deleteTarget, setDeleteTarget] = useState<SportPlan | null>(null);
   const [saving, setSaving] = useState(false);
+  const [demoConfirmOpen, setDemoConfirmOpen] = useState(false);
+  const [loadingDemo, setLoadingDemo] = useState(false);
+
+  const handleLoadDemoData = async () => {
+    setLoadingDemo(true);
+    try {
+      await seedDemoData();
+      setDemoConfirmOpen(false);
+      toast.success(t.payments.loadDemoSuccessToast);
+    } finally {
+      setLoadingDemo(false);
+    }
+  };
 
   const openAdd = () => {
     setEditingPlan(null);
@@ -222,6 +236,34 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
           onSyncNow={onSyncNow}
         />
       )}
+
+      {/* Manual-Only Demo Data Loader Card */}
+      <Card className="border-[var(--border-line)]">
+        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
+              <Database className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold text-[var(--text-primary)]">
+                {t.payments.demoSectionTitle}
+              </h3>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                {t.payments.demoSectionBody}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDemoConfirmOpen(true)}
+            className="shrink-0 h-10 rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)] font-extrabold"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>{t.payments.loadDemoBtn}</span>
+          </Button>
+        </CardContent>
+      </Card>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -495,6 +537,24 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
             </Button>
             <Button variant="destructive" onClick={handleConfirmDelete}>
               {t.common.delete}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Confirm Load Demo Data */}
+      <Dialog open={demoConfirmOpen} onOpenChange={setDemoConfirmOpen}>
+        <DialogContent className="no-print max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t.payments.loadDemoBtn}</DialogTitle>
+            <DialogDescription>{t.payments.demoSectionBody}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDemoConfirmOpen(false)}>
+              {t.common.cancel}
+            </Button>
+            <Button onClick={handleLoadDemoData} disabled={loadingDemo}>
+              <RotateCcw className="h-4 w-4" />
+              <span>{loadingDemo ? t.common.loading : t.payments.loadDemoBtn}</span>
             </Button>
           </DialogFooter>
         </DialogContent>

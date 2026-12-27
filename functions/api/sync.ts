@@ -23,8 +23,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const to = url.searchParams.get("to") || "2099-12-31";
   const pin = request.headers.get("x-owner-pin") || "";
 
-  if (!pin) return json({ error: "Missing x-owner-pin header" }, 401);
-
   const gym = await env.DB.prepare(
     "SELECT owner_pin_hash FROM gyms WHERE id = ?"
   )
@@ -32,6 +30,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     .first<{ owner_pin_hash: string }>();
 
   if (!gym) return json({ error: "Gym not initialized in cloud yet" }, 404);
+  if (!pin) return json({ error: "Missing x-owner-pin header" }, 401);
   if ((await sha256(pin)) !== gym.owner_pin_hash) {
     return json({ error: "Invalid owner PIN" }, 403);
   }

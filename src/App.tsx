@@ -59,7 +59,9 @@ import {
   computePendingSyncCount,
   fetchCloudSnapshot,
   getCloudSyncMeta,
+  probeCloudGymStatus,
   pushSyncToCloud,
+  type CloudGymProbeResult,
 } from '@/lib/cloud-sync';
 import { useAutoLock } from '@/hooks/useAutoLock';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -110,6 +112,7 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState<LocalAuthConfig | null>(null);
   const [sessionRole, setSessionRole] = useState<UserRole | null>(null);
   const [showPinSetup, setShowPinSetup] = useState(false);
+  const [cloudGymStatus, setCloudGymStatus] = useState<CloudGymProbeResult>('unavailable');
   // Plain-text PINs strictly in memory for /api/sync requests; cleared immediately on lock
   const [sessionPins, setSessionPins] = useState<SessionPins | null>(null);
   const [cloudSyncMeta, setCloudSyncMeta] = useState<CloudSyncMeta>({
@@ -153,20 +156,30 @@ export default function App() {
 
   const t = translations[lang];
 
-  // Bootstrap DB & seed sportsPlans + demo data on first launch only
+  // Bootstrap DB: read existing Dexie records & local auth config first (NO auto demo seeding)
   useEffect(() => {
     let mounted = true;
     (async () => {
       await ensureSeeded();
       const [savedLang, savedAuth, savedSyncMeta] = await Promise.all([
         getSavedLanguage(),
-        getLocalAuthConfig(),
+        getLocalAuthConfig(CLOUD_GYM_ID),
         getCloudSyncMeta(),
       ]);
+
+      // Only probe GET /api/sync if NO local gym auth config exists yet
+      let probe: CloudGymProbeResult = 'unavailable';
+      if (!savedAuth?.configured && !savedAuth?.pilotSkipped) {
+        probe = await probeCloudGymStatus(CLOUD_GYM_ID);
+      } else if (savedSyncMeta.gymRegistered) {
+        probe = 'exists';
+      }
+
       if (mounted) {
         setLang(savedLang);
         setAuthConfig(savedAuth);
         setCloudSyncMeta(savedSyncMeta);
+        setCloudGymStatus(probe);
         if (savedAuth?.pilotSkipped) {
           setSessionRole('owner');
         } else {
@@ -184,7 +197,7 @@ export default function App() {
     setSessionPins(null);
     setCloudSnapshot(null);
     setPinDialogState((prev) => ({ ...prev, open: false, pendingRange: null }));
-    if (authConfig?.configured) {
+    if (authConfig?.configured || cloudGymStatus === 'exists') {
       setSessionRole(null);
       setShowPinSetup(false);
       setCommandOpen(false);
@@ -192,7 +205,7 @@ export default function App() {
     } else {
       setShowPinSetup(true);
     }
-  }, [authConfig]);
+  }, [authConfig, cloudGymStatus]);
 
   // Optional inactivity auto-lock timer
   useAutoLock(
@@ -325,7 +338,11 @@ export default function App() {
         setCloudSyncMeta(res.meta);
 
         if (res.ok) {
-          toast.success(t.cloudSync.syncedToast);
+          toast.success(
+            t.cloudSync.syncedCountsToast
+              .replace('{c}', String(res.syncedCloseouts ?? 0))
+              .replace('{t}', String(res.syncedTransactions ?? 0))
+          );
           return true;
         }
 
@@ -593,9 +610,12 @@ export default function App() {
     );
   }
 
-  // First-Run Setup, Locked Session, or explicit Setup trigger
-  const needsSetupScreen = showPinSetup || (!authConfig?.configured && !authConfig?.pilotSkipped);
-  const needsUnlockScreen = Boolean(authConfig?.configured) && sessionRole === null;
+  // Only show the initial PIN setup screen if no local gym config exists AND GET /api/sync returned 404
+  const hasLocalConfig = Boolean(authConfig?.configured) || Boolean(authConfig?.pilotSkipped);
+  const needsSetupScreen = showPinSetup || (!hasLocalConfig && cloudGymStatus === 'not_found');
+  const needsUnlockScreen =
+    (Boolean(authConfig?.configured) || (!authConfig?.pilotSkipped && cloudGymStatus !== 'not_found')) &&
+    sessionRole === null;
 
   if (needsSetupScreen || needsUnlockScreen) {
     return (
@@ -603,7 +623,8 @@ export default function App() {
         <AuthLockScreen
           authConfig={authConfig}
           initialMode={needsSetupScreen ? 'setup' : 'unlock'}
-          isFirstRun={!authConfig?.configured && !showPinSetup}
+          isFirstRun={!hasLocalConfig && cloudGymStatus === 'not_found' && !showPinSetup}
+          cloudGymStatus={cloudGymStatus}
           lang={lang}
           t={t}
           onSwitchLang={(next) => void switchLanguage(next)}
@@ -1116,6 +1137,10 @@ export default function App() {
                   onOpenRenewForMember={(m) => setRenewMember(m)}
                   onOpenExpenseDrawer={() => setExpenseDrawerOpen(true)}
                   onOpenCloseoutDrawer={() => setCloseoutDrawerOpen(true)}
+                  cloudSyncMeta={cloudSyncMeta}
+                  cloudSyncStatus={cloudSyncStatus}
+                  cloudPendingCount={pendingSyncCount}
+                  onSyncNow={handleSyncNow}
                 />
               )}
 
