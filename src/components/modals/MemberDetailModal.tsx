@@ -37,6 +37,7 @@ import {
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import {
   AgeBadge,
+  InsuranceBadge,
   PaymentStatusBadge,
   PaymentTypeBadge,
   SportBadge,
@@ -178,6 +179,10 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <PaymentStatusBadge
                   status={member.paymentStatus}
                   balanceDueMAD={member.balanceDueMAD}
+                  lang={lang}
+                />
+                <InsuranceBadge
+                  insurancePaidUntil={member.insurancePaidUntil}
                   lang={lang}
                 />
               </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Camera, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Camera, RotateCcw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   AgeGroup,
@@ -71,6 +71,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [ageGroup, setAgeGroup] = useState<AgeGroup>('adults');
   const [sportPlanId, setSportPlanId] = useState<number>(activePlans[0]?.id ?? 0);
   const [cinOrGuardianNote, setCinOrGuardianNote] = useState('');
+  const [insurancePaidUntil, setInsurancePaidUntil] = useState('');
   const [photoBase64, setPhotoBase64] = useState<string | undefined>(undefined);
 
   const [includePlan, setIncludePlan] = useState(true);
@@ -120,6 +121,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setAgeGroup(editingMember.ageGroup);
       setSportPlanId(editingMember.sportPlanId);
       setCinOrGuardianNote(editingMember.cinOrGuardianNote ?? '');
+      setInsurancePaidUntil(editingMember.insurancePaidUntil ? editingMember.insurancePaidUntil.slice(0, 10) : '');
       setPhotoBase64(editingMember.photoBase64);
       setIncludePlan(false);
       setIsDemo(Boolean(editingMember.isDemo));
@@ -135,6 +137,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setAgeGroup('adults');
       setSportPlanId(defaultPlan?.id ?? 0);
       setCinOrGuardianNote('');
+      setInsurancePaidUntil('');
       setPhotoBase64(undefined);
       setIncludePlan(true);
       setPlanDuration('monthly');
@@ -288,6 +291,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           ageGroup,
           sportPlanId: finalPlanId,
           cinOrGuardianNote: cinOrGuardianNote.trim() || undefined,
+          insurancePaidUntil: insurancePaidUntil.trim() || null,
           photoBase64,
           isDemo,
           demoBatch: isDemo ? editingMember.demoBatch || `manual-${todayISO()}` : null,
@@ -306,6 +310,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           ageGroup,
           sportPlanId: finalPlanId,
           cinOrGuardianNote: cinOrGuardianNote.trim() || undefined,
+          insurancePaidUntil: insurancePaidUntil.trim() || null,
           photoBase64,
           status: includePlan ? 'active' : 'none',
           createdAt: new Date().toISOString(),
@@ -555,6 +560,52 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                 ? t.members.guardianPlaceholderKids
                 : t.members.cinPlaceholderAdult
             }
+          />
+        </div>
+
+        <div className="space-y-1.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label htmlFor="member-insurance" className="inline-flex items-center gap-1.5 font-bold">
+              <ShieldCheck className="h-4 w-4 text-[var(--accent-emerald)]" />
+              <span>
+                {isAr ? 'التأمين السنوي (صالح إلى غاية)' : 'Assurance annuelle (valide jusqu’au)'}
+              </span>
+              <span className="text-[var(--text-muted)] font-normal">({t.common.optional})</span>
+            </Label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const today = todayISO();
+                  const baseStr = insurancePaidUntil && insurancePaidUntil >= today ? insurancePaidUntil : today;
+                  const [y, m, d] = baseStr.split("-").map(Number);
+                  const next = new Date(y + 1, (m || 1) - 1, d || 1);
+                  const iso = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+                  setInsurancePaidUntil(iso);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-2.5 py-1 text-xs font-extrabold text-[var(--accent-emerald)] hover:opacity-90 cursor-pointer"
+              >
+                <span>{isAr ? '+1 سنة' : '+1 an'}</span>
+              </button>
+              {insurancePaidUntil && (
+                <button
+                  type="button"
+                  onClick={() => setInsurancePaidUntil('')}
+                  aria-label={isAr ? 'مسح التاريخ' : 'Effacer la date'}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--accent-rose)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+          <Input
+            id="member-insurance"
+            type="date"
+            dir="ltr"
+            className="font-num tabular-nums text-start bg-[var(--bg-surface)]"
+            value={insurancePaidUntil}
+            onChange={(e) => setInsurancePaidUntil(e.target.value)}
           />
         </div>
 

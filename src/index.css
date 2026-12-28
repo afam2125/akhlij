@@ -16,11 +16,20 @@ html.dark {
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --accent-volt: #a3e635;
-  --accent-volt-hover: #bef264;
-  --accent-volt-ink: #090d14;
-  --accent-volt-soft: rgba(163, 230, 53, 0.14);
-  --accent-volt-border: rgba(163, 230, 53, 0.36);
+  /* Role-scoped Accent Theme Defaults (Cobalt) */
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #3b82f6;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(37, 99, 235, 0.15);
+  --accent-primary-border: rgba(59, 130, 246, 0.42);
+  --accent-primary-glow: rgba(37, 99, 235, 0.28);
+  /* Legacy accent tokens follow active role-scoped theme */
+  --accent-volt: var(--accent-primary);
+  --accent-volt-hover: var(--accent-primary-hover);
+  --accent-volt-ink: var(--accent-primary-ink);
+  --accent-volt-soft: var(--accent-primary-soft);
+  --accent-volt-border: var(--accent-primary-border);
+  /* Fixed semantic financial status colors (never change with theme) */
   --accent-cyan: #22d3ee;
   --accent-cyan-soft: rgba(34, 211, 238, 0.13);
   --accent-cyan-border: rgba(34, 211, 238, 0.34);
@@ -31,8 +40,10 @@ html.dark {
   --accent-rose-soft: rgba(251, 113, 133, 0.14);
   --accent-rose-border: rgba(251, 113, 133, 0.36);
   --accent-emerald: #34d399;
+  --accent-emerald-soft: rgba(52, 211, 153, 0.14);
+  --accent-emerald-border: rgba(52, 211, 153, 0.36);
   --shadow-panel: 0 2px 12px rgba(0, 0, 0, 0.35);
-  --grid-accent: rgba(163, 230, 53, 0.038);
+  --grid-accent: rgba(148, 163, 184, 0.036);
   --grid-line: rgba(255, 255, 255, 0.025);
   --chart-grid: #1f2937;
   --chart-tick: #94a3b8;
@@ -55,11 +66,12 @@ html.light {
   --text-primary: #0f172a;
   --text-secondary: #334155;
   --text-muted: #64748b;
-  --accent-volt: #65a30d;
-  --accent-volt-hover: #4d7c0f;
-  --accent-volt-ink: #ffffff;
-  --accent-volt-soft: rgba(101, 163, 13, 0.12);
-  --accent-volt-border: rgba(101, 163, 13, 0.32);
+  --accent-volt: var(--accent-primary);
+  --accent-volt-hover: var(--accent-primary-hover);
+  --accent-volt-ink: var(--accent-primary-ink);
+  --accent-volt-soft: var(--accent-primary-soft);
+  --accent-volt-border: var(--accent-primary-border);
+  /* Fixed semantic financial status colors (never change with theme) */
   --accent-cyan: #0891b2;
   --accent-cyan-soft: rgba(8, 145, 178, 0.1);
   --accent-cyan-border: rgba(8, 145, 178, 0.3);
@@ -70,6 +82,8 @@ html.light {
   --accent-rose-soft: rgba(225, 29, 72, 0.1);
   --accent-rose-border: rgba(225, 29, 72, 0.3);
   --accent-emerald: #059669;
+  --accent-emerald-soft: rgba(5, 150, 105, 0.11);
+  --accent-emerald-border: rgba(5, 150, 105, 0.3);
   --shadow-panel: 0 1px 4px rgba(15, 23, 42, 0.06);
   --grid-accent: rgba(15, 23, 42, 0.032);
   --grid-line: rgba(15, 23, 42, 0.022);
@@ -78,6 +92,63 @@ html.light {
   --tooltip-bg: #ffffff;
   --tooltip-border: #cbd5e1;
   --tooltip-text: #0f172a;
+}
+
+/* Role-Scoped Accent Theme Presets (Cobalt default, Teal, Burnished Gold) */
+:root,
+html[data-accent="cobalt"] {
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #3b82f6;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(37, 99, 235, 0.15);
+  --accent-primary-border: rgba(59, 130, 246, 0.42);
+  --accent-primary-glow: rgba(37, 99, 235, 0.28);
+}
+
+html.light[data-accent="cobalt"],
+html.light {
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #3b82f6;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(37, 99, 235, 0.11);
+  --accent-primary-border: rgba(37, 99, 235, 0.32);
+  --accent-primary-glow: rgba(37, 99, 235, 0.2);
+}
+
+html[data-accent="teal"] {
+  --accent-primary: #0d9488;
+  --accent-primary-hover: #14b8a6;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(13, 148, 136, 0.16);
+  --accent-primary-border: rgba(20, 184, 166, 0.42);
+  --accent-primary-glow: rgba(13, 148, 136, 0.28);
+}
+
+html.light[data-accent="teal"] {
+  --accent-primary: #0d9488;
+  --accent-primary-hover: #14b8a6;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(13, 148, 136, 0.11);
+  --accent-primary-border: rgba(13, 148, 136, 0.32);
+  --accent-primary-glow: rgba(13, 148, 136, 0.2);
+}
+
+html[data-accent="gold"] {
+  --accent-primary: #d97706;
+  --accent-primary-hover: #f59e0b;
+  --accent-primary-ink: #090d14;
+  --accent-primary-soft: rgba(217, 119, 6, 0.16);
+  --accent-primary-border: rgba(245, 158, 11, 0.42);
+  --accent-primary-glow: rgba(217, 119, 6, 0.28);
+}
+
+html.light[data-accent="gold"] {
+  --accent-primary: #d97706;
+  --accent-primary-hover: #f59e0b;
+  --accent-primary-ink: #090d14;
+  --accent-primary-soft: rgba(217, 119, 6, 0.12);
+  --accent-primary-border: rgba(217, 119, 6, 0.34);
+  --accent-primary-glow: rgba(217, 119, 6, 0.2);
 }
 
 @theme inline {
@@ -194,12 +265,12 @@ html.light {
 /* 180ms Check-In Pulse: crisp Volt glow/border flash */
 @keyframes akhlij-volt-pulse {
   0% {
-    background-color: rgba(163, 230, 53, 0.24);
-    box-shadow: inset 3px 0 0 #a3e635, inset 0 0 0 1px rgba(163, 230, 53, 0.55);
+    background-color: var(--accent-primary-soft);
+    box-shadow: inset 3px 0 0 var(--accent-primary), inset 0 0 0 1px var(--accent-primary-border);
   }
   65% {
-    background-color: rgba(163, 230, 53, 0.11);
-    box-shadow: inset 3px 0 0 #a3e635, inset 0 0 0 1px rgba(163, 230, 53, 0.28);
+    background-color: var(--accent-primary-soft);
+    box-shadow: inset 3px 0 0 var(--accent-primary), inset 0 0 0 1px var(--accent-primary-border);
   }
   100% {
     background-color: transparent;

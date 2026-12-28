@@ -9,11 +9,11 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_12px_rgba(163,230,53,0.18)] hover:bg-[var(--accent-volt-hover)]',
+          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_12px_var(--accent-primary-soft)] hover:bg-[var(--accent-volt-hover)]',
         emerald:
-          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_12px_rgba(163,230,53,0.24)] hover:bg-[var(--accent-volt-hover)]',
+          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_14px_var(--accent-primary-glow)] hover:bg-[var(--accent-volt-hover)]',
         indigo:
-          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_12px_rgba(163,230,53,0.18)] hover:bg-[var(--accent-volt-hover)]',
+          'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_2px_12px_var(--accent-primary-soft)] hover:bg-[var(--accent-volt-hover)]',
         cyan:
           'bg-[var(--accent-cyan)] text-[#090d14] hover:brightness-110',
         whatsapp:

@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/dialog';
 import { AgeBadge } from '@/components/shared/StatusText';
 import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
+import { StaffSalariesSection } from '@/components/settings/StaffSalariesSection';
 
 interface SportsPlansViewProps {
   sportsPlans: SportPlan[];
@@ -376,6 +377,13 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
           })}
         </div>
       )}
+
+      {/* Staff & Monthly Salaries (D1) */}
+      <StaffSalariesSection
+        lang={lang}
+        readOnly={readOnly}
+        refreshKey={`${lastLoadedAt ?? ""}:${transactionsCount}`}
+      />
 
       {/* Add / Edit Sport Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

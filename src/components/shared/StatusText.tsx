@@ -8,7 +8,7 @@ import type {
   PaymentType,
 } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
-import { BADGE_COLOR_STYLES } from '@/lib/business-logic';
+import { BADGE_COLOR_STYLES, formatDisplayDate, todayISO } from '@/lib/business-logic';
 import { cn } from '@/lib/utils';
 
 interface StatusTextProps {
@@ -28,9 +28,9 @@ export const StatusText: React.FC<StatusTextProps> = ({
 }) => {
   const config: Record<MemberStatus, { text: string; pillBg: string; dot: string }> = {
     active: {
-      text: 'text-[var(--accent-volt)]',
-      pillBg: 'bg-[var(--accent-volt-soft)] border-[var(--accent-volt-border)] text-[var(--accent-volt)]',
-      dot: 'bg-[var(--accent-volt)]',
+      text: 'text-[var(--accent-emerald)]',
+      pillBg: 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]',
+      dot: 'bg-[var(--accent-emerald)]',
     },
     expiring: {
       text: 'text-[var(--accent-amber)]',
@@ -215,11 +215,63 @@ export const PaymentTypeBadge: React.FC<PaymentTypeBadgeProps> = ({
           ? 'bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan-border)] text-[var(--accent-cyan)]'
           : isPartial
             ? 'bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]'
-            : 'bg-[var(--accent-volt-soft)] border-[var(--accent-volt-border)] text-[var(--accent-volt)]',
+            : 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]',
         className
       )}
     >
       {label}
+    </span>
+  );
+};
+
+interface InsuranceBadgeProps {
+  insurancePaidUntil?: string | null;
+  lang: Language;
+  className?: string;
+}
+
+export const InsuranceBadge: React.FC<InsuranceBadgeProps> = ({
+  insurancePaidUntil,
+  lang,
+  className,
+}) => {
+  const clean = insurancePaidUntil ? insurancePaidUntil.trim().slice(0, 10) : "";
+  const isValid = Boolean(clean && clean >= todayISO());
+  const isAr = lang === "ar";
+  const label = isValid
+    ? isAr
+      ? "مؤمّن"
+      : "Assur. valide"
+    : isAr
+      ? "تأمين غير مدفوع"
+      : "Assur. expirée";
+  const title = clean
+    ? isAr
+      ? `التأمين السنوي صالح إلى غاية ${formatDisplayDate(clean, lang)}`
+      : `Assurance annuelle valide jusqu’au ${formatDisplayDate(clean, lang)}`
+    : isAr
+      ? "لم يتم تسجيل التأمين السنوي"
+      : "Aucune assurance annuelle enregistrée";
+
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap",
+        isValid
+          ? "bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]"
+          : "bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]",
+        className
+      )}
+    >
+      <span
+        className={cn(
+          "h-1.5 w-1.5 rounded-full shrink-0",
+          isValid ? "bg-[var(--accent-emerald)]" : "bg-[var(--accent-amber)]"
+        )}
+        aria-hidden="true"
+      />
+      <span>{label}</span>
     </span>
   );
 };

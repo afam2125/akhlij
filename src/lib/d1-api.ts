@@ -15,6 +15,7 @@ import type {
   PaymentType,
   PlanDuration,
   SportPlan,
+  StaffMember,
   UserRole,
 } from '@/types/gym';
 import {
@@ -305,6 +306,9 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
       const balanceDueRaw =
         m.balanceDue !== undefined ? m.balanceDue : m.balance_due !== undefined ? m.balance_due : undefined;
       const statusRaw = asStr(m.paymentStatus ?? m.payment_status).toUpperCase();
+      const rawIns = m.insurancePaidUntil ?? m.insurance_paid_until;
+      const insurancePaidUntil =
+        typeof rawIns === "string" && rawIns.trim() ? rawIns.trim().slice(0, 10) : null;
       return {
         ...base,
         planPrice: planPriceRaw !== undefined ? asNum(planPriceRaw, 0) : undefined,
@@ -313,6 +317,7 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         paymentStatus: VALID_PAYMENT_STATUSES.has(statusRaw as MemberPaymentStatus)
           ? (statusRaw as MemberPaymentStatus)
           : undefined,
+        insurancePaidUntil,
       };
     });
   const rawCheckins = Array.isArray(data.checkins) ? (data.checkins as CheckIn[]) : [];
@@ -412,6 +417,12 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         amountMAD: amount,
         note: asStr(item.label) || undefined,
         spentAt: occurredAt,
+        staffId:
+          item.staff_id !== null && item.staff_id !== undefined && item.staff_id !== ""
+            ? (typeof item.staff_id === "number" ? item.staff_id : String(item.staff_id))
+            : item.staffId !== null && item.staffId !== undefined && item.staffId !== ""
+              ? (typeof item.staffId === "number" ? item.staffId : String(item.staffId))
+              : null,
         isDemo,
         demoBatch,
         voidedAt,
@@ -571,6 +582,10 @@ export async function saveExpenseToD1(expense: Expense): Promise<Expense & { id:
         payment_method: 'cash',
         label: expense.note?.trim() || expense.category,
         occurred_at: toLocalOccurredAt(expense.spentAt, expense.date),
+        staff_id:
+          expense.staffId !== null && expense.staffId !== undefined && String(expense.staffId).trim() !== ""
+            ? expense.staffId
+            : null,
         is_demo: expense.isDemo ? 1 : 0,
         demo_batch: expense.isDemo ? expense.demoBatch || 'manual' : null,
       },
@@ -732,7 +747,11 @@ export async function deletePaymentFromD1(cloudIdOrId: string | number): Promise
 
 export async function saveMemberToD1(member: Member): Promise<Member & { id: number }> {
   const idNum = member.id ?? Date.now();
-  const record: Member & { id: number } = { ...member, id: idNum };
+  const record: Member & { id: number } = {
+    ...member,
+    id: idNum,
+    insurancePaidUntil: member.insurancePaidUntil?.trim() ? member.insurancePaidUntil.trim().slice(0, 10) : null,
+  };
   await apiRequest(SYNC_ENDPOINT, {
     method: 'POST',
     body: JSON.stringify({ kind: 'member', record }),
@@ -1102,6 +1121,58 @@ export async function fetchAuditLogsFromD1(filters: AuditLogFilters = {}): Promi
     { method: 'GET', cache: 'no-store' }
   );
   return Array.isArray(data.logs) ? data.logs : [];
+}
+
+/** List active staff members with their monthly payouts from D1. */
+export async function fetchStaffFromD1(
+  month?: string
+): Promise<{ month: string; staff: StaffMember[] }> {
+  const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+  const data = await apiRequest<{ ok: boolean; month: string; staff: StaffMember[] }>(
+    `/api/staff${qs}`,
+    { method: "GET", cache: "no-store" }
+  );
+  return {
+    month: data.month || month || todayISO().slice(0, 7),
+    staff: Array.isArray(data.staff) ? data.staff : [],
+  };
+}
+
+/** Add a new active staff member in D1. */
+export async function createStaffInD1(payload: {
+  name: string;
+  role?: string;
+  monthlySalary: number;
+}): Promise<StaffMember> {
+  const data = await apiRequest<{ ok: boolean; staff: StaffMember }>("/api/staff", {
+    method: "POST",
+    body: JSON.stringify({
+      name: payload.name.trim(),
+      role: (payload.role || "").trim(),
+      monthly_salary: Number(payload.monthlySalary) || 0,
+    }),
+  });
+  return data.staff;
+}
+
+/** Update or soft-deactivate a staff member in D1. */
+export async function updateStaffInD1(payload: {
+  id: number | string;
+  name?: string;
+  role?: string;
+  monthlySalary?: number;
+  isActive?: boolean;
+}): Promise<StaffMember | null> {
+  const body: Record<string, unknown> = { id: payload.id };
+  if (payload.name !== undefined) body.name = payload.name.trim();
+  if (payload.role !== undefined) body.role = payload.role.trim();
+  if (payload.monthlySalary !== undefined) body.monthly_salary = Number(payload.monthlySalary) || 0;
+  if (payload.isActive !== undefined) body.is_active = payload.isActive ? 1 : 0;
+  const data = await apiRequest<{ ok: boolean; staff?: StaffMember | null }>("/api/staff", {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return data.staff ?? null;
 }
 
 /** Record an export event (JSON / Excel / CSV) in the append-only audit log. */

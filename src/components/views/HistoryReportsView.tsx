@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   FileSpreadsheet,
+  Printer,
   Receipt,
   Scale,
   Search,
@@ -72,6 +73,8 @@ import {
   type ReportsDatePreset,
 } from '@/components/reports/ReportsPeriodBar';
 import { ReportsGamificationStrip } from '@/components/reports/ReportsGamificationStrip';
+import { ExpenseReportA4Modal } from '@/components/modals/ExpenseReportA4Modal';
+import { classifyExpenseBucket, getExpenseBucketMeta } from '@/lib/expense-buckets';
 
 type ReportTab = 'closeouts' | 'ledger' | 'checkins';
 
@@ -222,6 +225,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   const [dataScope, setDataScope] = useState<DataScopeFilter>('all');
   const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null);
   const [purgeOpen, setPurgeOpen] = useState(false);
+  const [expenseReportOpen, setExpenseReportOpen] = useState(false);
 
   const effectiveScope: DataScopeFilter = isOwner ? dataScope : 'all';
   const matchesScope = (row: { isDemo?: boolean }) =>
@@ -1038,8 +1042,8 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
               <AreaChart data={sparklineData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="kpi-rev-spark" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#A3E635" stopOpacity={0.32} />
-                    <stop offset="100%" stopColor="#A3E635" stopOpacity={0.0} />
+                    <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity={0.34} />
+                    <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
                 <XAxis dataKey="key" hide reversed={false} />
@@ -1047,7 +1051,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#A3E635"
+                  stroke="var(--accent-primary)"
                   strokeWidth={1.75}
                   fill="url(#kpi-rev-spark)"
                   isAnimationActive={false}
@@ -1113,7 +1117,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             style={{
               background:
                 netCash >= 0
-                  ? 'radial-gradient(circle, rgba(163,230,53,0.22) 0%, rgba(163,230,53,0) 70%)'
+                  ? 'radial-gradient(circle, var(--accent-primary-glow) 0%, transparent 70%)'
                   : 'radial-gradient(circle, rgba(251,113,133,0.24) 0%, rgba(251,113,133,0) 70%)',
             }}
             aria-hidden="true"
@@ -1611,6 +1615,15 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         {/* Tab 2: Unified Payments & Expenses Ledger */}
         {activeTab === 'ledger' && (
           <Card className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-line)] px-4 py-2.5">
+              <span className="text-xs font-bold text-[var(--text-muted)]">
+                {isAr ? 'فصل المصاريف، رواتب الطاقم، وسحب المالك' : 'Ventilation charges, salaires et retraits'}
+              </span>
+              <Button variant="outline" size="sm" onClick={() => setExpenseReportOpen(true)} className="h-8 rounded-lg text-xs">
+                <Printer className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span>{isAr ? 'طباعة تقرير A4' : 'Imprimer A4'}</span>
+              </Button>
+            </div>
             {unifiedLedger.length === 0 ? (
               <div className="py-14 px-6 text-center space-y-2">
                 <Wallet className="h-9 w-9 text-[var(--text-muted)] opacity-40 mx-auto" />
@@ -1700,9 +1713,25 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                                 colorBadge={row.colorBadge ?? 'emerald'}
                               />
                             ) : (
-                              <span className="inline-flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-secondary)]">
-                                {row.categoryLabel}
-                              </span>
+                              <div className="inline-flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-secondary)]">
+                                  {row.categoryLabel}
+                                </span>
+                                {(() => {
+                                  const meta = getExpenseBucketMeta(classifyExpenseBucket(row.expense), lang);
+                                  return (
+                                    <span
+                                      className={cn(
+                                        'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap',
+                                        meta.badgeClass
+                                      )}
+                                    >
+                                      <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', meta.dotClass)} aria-hidden="true" />
+                                      <span>{meta.shortLabel}</span>
+                                    </span>
+                                  );
+                                })()}
+                              </div>
                             )}
                           </td>
                           <td
@@ -1878,6 +1907,16 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         onVoided={async () => {
           if (onDataChanged) await onDataChanged();
         }}
+      />
+
+      <ExpenseReportA4Modal
+        open={expenseReportOpen}
+        onOpenChange={setExpenseReportOpen}
+        payments={periodPayments}
+        expenses={periodExpenses}
+        periodLabel={`${formatDisplayDate(safeStart, lang)} ${isAr ? '←' : '→'} ${formatDisplayDate(safeEnd, lang)}`}
+        lang={lang}
+        t={t}
       />
 
       {isOwner && demoCounts && (

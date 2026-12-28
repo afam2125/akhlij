@@ -219,8 +219,8 @@ export const ReportsGamificationStrip: React.FC<ReportsGamificationStripProps> =
               className="h-full rounded-full"
               style={{
                 background: reached100
-                  ? `linear-gradient(${isAr ? '270deg' : '90deg'}, #84cc16 0%, #a3e635 100%)`
-                  : `linear-gradient(${isAr ? '270deg' : '90deg'}, rgba(163,230,53,0.65) 0%, #a3e635 100%)`,
+                  ? `linear-gradient(${isAr ? '270deg' : '90deg'}, var(--accent-primary) 0%, var(--accent-primary-hover) 100%)`
+                  : `linear-gradient(${isAr ? '270deg' : '90deg'}, var(--accent-primary) 0%, var(--accent-primary-hover) 100%)`,
               }}
             />
             {[25, 50, 75].map((mark) => (

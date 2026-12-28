@@ -10,7 +10,6 @@ import {
   CheckCircle2,
   MessageCircle,
   MinusCircle,
-  Plus,
   RefreshCw,
   Search,
   UserCheck,
@@ -74,7 +73,7 @@ interface DashboardViewProps {
   lang: Language;
   t: Translations;
   readOnly?: boolean;
-  onAddMember: () => void;
+  onAddMember?: () => void;
   onQuickRenew: () => void;
   onOpenExpense: () => void;
   onOpenCloseout: () => void;
@@ -484,11 +483,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>{t.dashboard.quickCheckIn}</span>
               </Button>
 
-              <Button variant="outline" size="touch" onClick={onAddMember}>
-                <Plus className="h-5 w-5 text-[var(--accent-volt)]" />
-                <span>{t.dashboard.quickAddMember}</span>
-              </Button>
-
               <Button
                 variant="outline"
                 size="touch"
@@ -535,14 +529,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <CardContent className="p-0">
             {feedMembers.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 px-6 text-center gap-3">
+              <div className="flex flex-col items-center justify-center py-14 px-6 text-center gap-2">
                 <p className="text-base text-[var(--text-muted)]">{t.dashboard.liveFeedEmpty}</p>
-                {!readOnly && (
-                  <Button size="touch" onClick={onAddMember}>
-                    <Plus className="h-5 w-5" />
-                    <span>{t.common.addMember}</span>
-                  </Button>
-                )}
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-line)]">

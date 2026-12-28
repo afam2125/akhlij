@@ -37,6 +37,62 @@ function parseJsonRowsWithDemo<T extends Record<string, unknown>>(rows: unknown)
   return out;
 }
 
+interface AuxColumnsShape {
+  checked: boolean;
+  hasMemberInsurance: boolean;
+  hasTxStaffId: boolean;
+}
+
+let cachedAuxCols: AuxColumnsShape | null = null;
+
+async function inspectAuxColumns(db: D1Database): Promise<AuxColumnsShape> {
+  if (cachedAuxCols?.checked) return cachedAuxCols;
+  let hasMemberInsurance = false;
+  let hasTxStaffId = false;
+  try {
+    const [mInfo, tInfo] = await Promise.all([
+      db.prepare("PRAGMA table_info(gym_members)").all<{ name: string }>(),
+      db.prepare("PRAGMA table_info(transactions)").all<{ name: string }>(),
+    ]);
+    hasMemberInsurance = (Array.isArray(mInfo.results) ? mInfo.results : []).some(
+      (c) => String(c.name || "").toLowerCase() === "insurance_paid_until"
+    );
+    hasTxStaffId = (Array.isArray(tInfo.results) ? tInfo.results : []).some(
+      (c) => String(c.name || "").toLowerCase() === "staff_id"
+    );
+    cachedAuxCols = { checked: true, hasMemberInsurance, hasTxStaffId };
+    return cachedAuxCols;
+  } catch (err) {
+    console.warn("[api/sync] PRAGMA inspectAuxColumns failed:", err);
+    return { checked: false, hasMemberInsurance, hasTxStaffId };
+  }
+}
+
+function normalizeDateOnly(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+  return match ? match[1] : null;
+}
+
+function normalizeStaffId(raw: unknown): number | string | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (Number.isSafeInteger(num) && num > 0) return num;
+    }
+    return trimmed.slice(0, 80);
+  }
+  return null;
+}
+
 function parseMemberRowsWithMeta(rows: unknown): Record<string, unknown>[] {
   if (!Array.isArray(rows)) return [];
   const out: Record<string, unknown>[] = [];
@@ -70,6 +126,9 @@ function parseMemberRowsWithMeta(rows: unknown): Record<string, unknown>[] {
       const rawStatus = asStr(rec.payment_status || parsed.paymentStatus, "PAID").toUpperCase();
       const paymentStatus =
         rawStatus === "UNPAID" || rawStatus === "PARTIAL" ? rawStatus : "PAID";
+      const insurancePaidUntil = normalizeDateOnly(
+        rec.insurance_paid_until ?? parsed.insurancePaidUntil ?? parsed.insurance_paid_until
+      );
       out.push({
         ...parsed,
         isDemo,
@@ -78,6 +137,7 @@ function parseMemberRowsWithMeta(rows: unknown): Record<string, unknown>[] {
         amountPaid,
         balanceDue,
         paymentStatus,
+        insurancePaidUntil,
       });
     } catch {
       // skip malformed row
@@ -117,15 +177,17 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
     let openingFloatMAD = 0;
 
     try {
+      const auxCols = await inspectAuxColumns(env.DB);
+      const memberSelectSql = auxCols.hasMemberInsurance
+        ? "SELECT data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status, insurance_paid_until FROM gym_members WHERE gym_id = ? ORDER BY id ASC"
+        : "SELECT data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE gym_id = ? ORDER BY id ASC";
       const [plansRes, membersRes, checkinsRes, metaRes, settingRes] = await Promise.all([
         env.DB.prepare(
           "SELECT data_json FROM gym_sports_plans WHERE gym_id = ? ORDER BY id ASC"
         )
           .bind(gymId)
           .all(),
-        env.DB.prepare(
-          "SELECT data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE gym_id = ? ORDER BY id ASC"
-        )
+        env.DB.prepare(memberSelectSql)
           .bind(gymId)
           .all(),
         env.DB.prepare(
@@ -230,6 +292,8 @@ interface TransactionBody {
   paymentType?: unknown;
   label?: unknown;
   occurred_at?: unknown;
+  staff_id?: unknown;
+  staffId?: unknown;
   meta?: unknown;
   is_demo?: unknown;
   isDemo?: unknown;
@@ -651,26 +715,53 @@ async function upsertTransaction(
     paymentType = "FULL";
   }
 
-  await db
-    .prepare(
-      `INSERT OR REPLACE INTO transactions
-       (id, gym_id, type, category, amount, payment_method, payment_type, label, occurred_at, is_demo, demo_batch, voided_at, voided_by_role, void_reason, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, datetime('now'))`
-    )
-    .bind(
-      id,
-      gymId,
-      type,
-      category,
-      amount,
-      paymentMethod,
-      paymentType,
-      label,
-      occurredAt,
-      isDemo,
-      demoBatch
-    )
-    .run();
+  const staffId = type === "expense" ? normalizeStaffId(t.staff_id ?? t.staffId) : null;
+  const auxCols = await inspectAuxColumns(db);
+
+  if (auxCols.hasTxStaffId) {
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO transactions
+         (id, gym_id, type, category, amount, payment_method, payment_type, label, occurred_at, staff_id, is_demo, demo_batch, voided_at, voided_by_role, void_reason, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, datetime('now'))`
+      )
+      .bind(
+        id,
+        gymId,
+        type,
+        category,
+        amount,
+        paymentMethod,
+        paymentType,
+        label,
+        occurredAt,
+        staffId,
+        isDemo,
+        demoBatch
+      )
+      .run();
+  } else {
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO transactions
+         (id, gym_id, type, category, amount, payment_method, payment_type, label, occurred_at, is_demo, demo_batch, voided_at, voided_by_role, void_reason, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, datetime('now'))`
+      )
+      .bind(
+        id,
+        gymId,
+        type,
+        category,
+        amount,
+        paymentMethod,
+        paymentType,
+        label,
+        occurredAt,
+        isDemo,
+        demoBatch
+      )
+      .run();
+  }
 
   if (metaToStore) {
     try {
@@ -773,6 +864,7 @@ async function upsertTransaction(
         category,
         payment_method: paymentMethod,
         label,
+        ...(staffId !== null ? { staff_id: staffId } : {}),
       },
     });
   }
@@ -796,6 +888,7 @@ async function upsertTransaction(
       payment_type: paymentType,
       label,
       occurred_at: occurredAt,
+      ...(staffId !== null ? { staff_id: staffId } : { staff_id: null }),
       is_demo: isDemo,
       demo_batch: demoBatch,
       voided_at: null,
@@ -1076,9 +1169,11 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
         ? asStr(rec.demoBatch ?? rec.demo_batch, "manual").trim().slice(0, 80) || "manual"
         : null;
 
-      const existing = await env.DB.prepare(
-        "SELECT id, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE id = ? AND gym_id = ?"
-      )
+      const auxCols = await inspectAuxColumns(env.DB);
+      const existingSql = auxCols.hasMemberInsurance
+        ? "SELECT id, plan_price, amount_paid, balance_due, payment_status, insurance_paid_until FROM gym_members WHERE id = ? AND gym_id = ?"
+        : "SELECT id, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE id = ? AND gym_id = ?";
+      const existing = await env.DB.prepare(existingSql)
         .bind(id, gymId)
         .first<{
           id: number;
@@ -1086,6 +1181,7 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
           amount_paid: number;
           balance_due: number;
           payment_status: string;
+          insurance_paid_until?: string | null;
         }>();
 
       const planPrice = existing
@@ -1100,6 +1196,12 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
       const paymentStatus = existing
         ? asStr(existing.payment_status, "PAID")
         : asStr(rec.paymentStatus, "PAID");
+      const hasInsuranceInput =
+        Object.prototype.hasOwnProperty.call(rec, "insurancePaidUntil") ||
+        Object.prototype.hasOwnProperty.call(rec, "insurance_paid_until");
+      const insurancePaidUntil = hasInsuranceInput
+        ? normalizeDateOnly(rec.insurancePaidUntil ?? rec.insurance_paid_until)
+        : normalizeDateOnly(existing?.insurance_paid_until ?? null);
 
       const saved = {
         ...rec,
@@ -1110,26 +1212,49 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
         amountPaid,
         balanceDue,
         paymentStatus,
+        insurancePaidUntil,
       };
 
-      await env.DB.prepare(
-        `INSERT OR REPLACE INTO gym_members
-         (id, gym_id, member_code, data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-      )
-        .bind(
-          id,
-          gymId,
-          asStr(rec.memberCode, `AKH-${id}`),
-          JSON.stringify(saved),
-          isDemo,
-          demoBatch,
-          planPrice,
-          amountPaid,
-          balanceDue,
-          paymentStatus
+      if (auxCols.hasMemberInsurance) {
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO gym_members
+           (id, gym_id, member_code, data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status, insurance_paid_until, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
         )
-        .run();
+          .bind(
+            id,
+            gymId,
+            asStr(rec.memberCode, `AKH-${id}`),
+            JSON.stringify(saved),
+            isDemo,
+            demoBatch,
+            planPrice,
+            amountPaid,
+            balanceDue,
+            paymentStatus,
+            insurancePaidUntil
+          )
+          .run();
+      } else {
+        await env.DB.prepare(
+          `INSERT OR REPLACE INTO gym_members
+           (id, gym_id, member_code, data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+        )
+          .bind(
+            id,
+            gymId,
+            asStr(rec.memberCode, `AKH-${id}`),
+            JSON.stringify(saved),
+            isDemo,
+            demoBatch,
+            planPrice,
+            amountPaid,
+            balanceDue,
+            paymentStatus
+          )
+          .run();
+      }
 
       await appendAuditLog(env.DB, request, {
         actorRole: role,

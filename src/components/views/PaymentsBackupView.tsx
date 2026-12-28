@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   MinusCircle,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   Trash2,
@@ -64,6 +65,12 @@ import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
 import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
 import { VoidRecordDialog, type VoidTarget } from '@/components/modals/VoidRecordDialog';
 import { PurgeDemoDialog } from '@/components/modals/PurgeDemoDialog';
+import { ExpenseReportA4Modal } from '@/components/modals/ExpenseReportA4Modal';
+import {
+  classifyExpenseBucket,
+  computeExpenseBucketsSummary,
+  getExpenseBucketMeta,
+} from '@/lib/expense-buckets';
 
 interface PaymentsBackupViewProps {
   members: MemberWithSummary[];
@@ -132,6 +139,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   const [restoring, setRestoring] = useState(false);
   const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null);
   const [purgeOpen, setPurgeOpen] = useState(false);
+  const [expenseReportOpen, setExpenseReportOpen] = useState(false);
 
   const memberMap = useMemo(() => {
     const map = new Map<number, MemberWithSummary>();
@@ -197,6 +205,11 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
         .filter((e) => !e.voidedAt)
         .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [sortedExpenses]
+  );
+
+  const expenseBuckets = useMemo(
+    () => computeExpenseBucketsSummary(payments, expenses),
+    [payments, expenses]
   );
 
   const handleOpenVoidPayment = (p: Payment, label: string) => {
@@ -664,8 +677,54 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
 
         {/* Tab 2: Daily Expenses & Cash Closeout History */}
         <TabsContent value="expenses" className="space-y-5">
+          {/* Expenses Buckets Summary Bar: Operating, Staff, Owner Withdrawals, Real Profit, Cash Remaining */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-line)] p-3.5 space-y-1">
+              <p className="text-[11px] font-bold text-[var(--text-muted)]">
+                {lang === 'ar' ? 'مصاريف التسيير' : 'Charges d’exploitation'}
+              </p>
+              <p className="font-num tabular-nums text-lg font-extrabold text-[var(--accent-rose)]">
+                {formatMAD(expenseBuckets.operatingMAD)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-cyan-border)] p-3.5 space-y-1">
+              <p className="text-[11px] font-bold text-[var(--accent-cyan)]">
+                {lang === 'ar' ? 'رواتب وتسبيقات الطاقم' : 'Salaires & avances'}
+              </p>
+              <p className="font-num tabular-nums text-lg font-extrabold text-[var(--text-primary)]">
+                {formatMAD(expenseBuckets.staffMAD)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-amber-border)] p-3.5 space-y-1">
+              <p className="text-[11px] font-bold text-[var(--accent-amber)]">
+                {lang === 'ar' ? 'سحب المالك' : 'Retraits propriétaire'}
+              </p>
+              <p className="font-num tabular-nums text-lg font-extrabold text-[var(--text-primary)]">
+                {formatMAD(expenseBuckets.ownerWithdrawalMAD)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-emerald-border)] p-3.5 space-y-1">
+              <p className="text-[11px] font-extrabold text-[var(--accent-emerald)]">
+                {lang === 'ar' ? 'الربح الحقيقي' : 'Bénéfice réel'}
+              </p>
+              <p className="font-num tabular-nums text-lg font-extrabold text-[var(--accent-emerald)]">
+                {expenseBuckets.realProfitMAD < 0 ? '−' : ''}
+                {formatMAD(Math.abs(expenseBuckets.realProfitMAD))}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--accent-primary-border)] p-3.5 space-y-1 sm:col-span-2 lg:col-span-1">
+              <p className="text-[11px] font-extrabold text-[var(--accent-primary)]">
+                {lang === 'ar' ? 'المتبقي في الصندوق' : 'Reste en caisse'}
+              </p>
+              <p className="font-num tabular-nums text-lg font-extrabold text-[var(--text-primary)]">
+                {expenseBuckets.cashRemainingInDrawerMAD < 0 ? '−' : ''}
+                {formatMAD(Math.abs(expenseBuckets.cashRemainingInDrawerMAD))}
+              </p>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm text-[var(--text-secondary)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-line)] px-4 py-2.5">
+            <div className="flex items-center gap-2.5 text-sm text-[var(--text-secondary)] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-line)] px-4 py-2">
               <span>
                 {t.dashboard.heroExpensesLabel}:{' '}
                 <strong className="font-num tabular-nums text-base font-extrabold text-[var(--accent-rose)]">
@@ -675,8 +734,12 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => setExpenseReportOpen(true)}>
+                <Printer className="h-4 w-4 text-[var(--accent-primary)]" />
+                <span>{lang === 'ar' ? 'طباعة تقرير A4' : 'Imprimer A4'}</span>
+              </Button>
               <Button variant="outline" size="sm" onClick={handleExportExpensesCsv}>
-                <FileSpreadsheet className="h-4 w-4 text-[var(--accent-volt)]" />
+                <FileSpreadsheet className="h-4 w-4 text-[var(--accent-emerald)]" />
                 <span>{t.cashDrawer.exportExpensesCsvBtn}</span>
               </Button>
               {!readOnly && (
@@ -709,6 +772,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                   <div className="divide-y divide-[var(--border-line)]">
                     {sortedExpenses.map((exp) => {
                       const isVoided = Boolean(exp.voidedAt);
+                      const bucketMeta = getExpenseBucketMeta(classifyExpenseBucket(exp), lang);
                       return (
                         <div
                           key={exp.id ?? exp.spentAt}
@@ -726,6 +790,15 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                                 )}
                               >
                                 {t.expenseCategories[exp.category]}
+                              </span>
+                              <span
+                                className={cn(
+                                  'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap',
+                                  bucketMeta.badgeClass
+                                )}
+                              >
+                                <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', bucketMeta.dotClass)} aria-hidden="true" />
+                                <span>{bucketMeta.shortLabel}</span>
                               </span>
                               {exp.isDemo && (
                                 <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
@@ -1084,6 +1157,16 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
         lang={lang}
         onOpenChange={(open) => !open && setVoidTarget(null)}
         onVoided={onDataChanged}
+      />
+
+      <ExpenseReportA4Modal
+        open={expenseReportOpen}
+        onOpenChange={setExpenseReportOpen}
+        payments={payments}
+        expenses={expenses}
+        periodLabel={lang === 'ar' ? 'السجل الكامل للصندوق' : 'Historique complet de la caisse'}
+        lang={lang}
+        t={t}
       />
 
       {isOwner && (

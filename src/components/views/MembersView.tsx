@@ -4,7 +4,6 @@ import {
   Banknote,
   Eye,
   MessageCircle,
-  Plus,
   QrCode,
   RefreshCw,
   Search,
@@ -31,6 +30,7 @@ import { NativeSelect } from '@/components/ui/select-native';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import {
   AgeBadge,
+  InsuranceBadge,
   PaymentStatusBadge,
   SportBadge,
   StatusText,
@@ -44,7 +44,7 @@ interface MembersViewProps {
   lang: Language;
   t: Translations;
   readOnly?: boolean;
-  onAddMember: () => void;
+  onAddMember?: () => void;
   onRenew: (member: MemberWithSummary) => void;
   onCollectPayment?: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
@@ -177,12 +177,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
               ))}
             </NativeSelect>
 
-            {!readOnly && (
-              <Button onClick={onAddMember} size="lg" className="shrink-0">
-                <Plus className="h-4.5 w-4.5" />
-                <span className="hidden sm:inline">{t.common.addMember}</span>
-              </Button>
-            )}
+
           </div>
         </div>
 
@@ -236,12 +231,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
           <p className="text-sm text-[var(--text-muted)] max-w-sm leading-relaxed">
             {t.members.emptyDescription}
           </p>
-          {!readOnly && (
-            <Button onClick={onAddMember} size="lg" className="mt-2">
-              <Plus className="h-4.5 w-4.5" />
-              <span>{t.common.addMember}</span>
-            </Button>
-          )}
+
         </Card>
       ) : filtered.length === 0 ? (
         <Card className="flex flex-col items-center justify-center py-14 px-6 text-center gap-3.5">
@@ -317,6 +307,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
                         <PaymentStatusBadge
                           status={member.paymentStatus}
                           balanceDueMAD={member.balanceDueMAD}
+                          lang={lang}
+                        />
+                        <InsuranceBadge
+                          insurancePaidUntil={member.insurancePaidUntil}
                           lang={lang}
                         />
                       </div>
@@ -501,6 +495,10 @@ export const MembersView: React.FC<MembersViewProps> = ({
                             <PaymentStatusBadge
                               status={member.paymentStatus}
                               balanceDueMAD={member.balanceDueMAD}
+                              lang={lang}
+                            />
+                            <InsuranceBadge
+                              insurancePaidUntil={member.insurancePaidUntil}
                               lang={lang}
                             />
                           </div>

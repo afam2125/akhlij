@@ -8,20 +8,18 @@ import {
   Eye,
   KeyRound,
   LayoutDashboard,
-  LogOut,
   Menu,
   MessageCircle,
-  Moon,
   Plus,
   QrCode,
   RefreshCw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sun,
   UserCheck,
   Users,
   Wallet,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type {
@@ -89,7 +87,8 @@ import { CashCloseoutDrawer } from '@/components/modals/CashCloseoutDrawer';
 import { ReceiptModal } from '@/components/modals/ReceiptModal';
 import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
-import { CloudSyncBadge } from '@/components/shared/CloudSyncBadge';
+import { ProfileMenu } from '@/components/layout/ProfileMenu';
+import { useAccentTheme } from '@/hooks/useAccentTheme';
 import { cn } from '@/lib/utils';
 
 export default function App() {
@@ -131,6 +130,22 @@ export default function App() {
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const roleResolvedRef = useRef(false);
   const isOwner = userRole === 'owner';
+  const { accent, setAccent } = useAccentTheme(authenticated ? userRole : null);
+
+  // Browser offline detection (only show subtle warning banner when truly offline)
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  useEffect(() => {
+    const goOnline = () => setIsOffline(false);
+    const goOffline = () => setIsOffline(true);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   // Command header instant search
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -479,7 +494,7 @@ export default function App() {
         <div className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_rgba(163,230,53,0.25)]">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_var(--accent-primary-glow)]">
                 <Dumbbell className="h-5 w-5" />
               </div>
               <div className="leading-tight">
@@ -579,7 +594,7 @@ export default function App() {
         {/* Brand Lockup */}
         <div className="flex items-center justify-between gap-2 px-4 h-[70px] border-b border-[var(--border-line)] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_rgba(163,230,53,0.25)]">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_var(--accent-primary-glow)]">
               <Dumbbell className="h-5 w-5" />
             </div>
             {!sidebarCollapsed && (
@@ -625,7 +640,7 @@ export default function App() {
                   <motion.span
                     layoutId="sidebar-active-pill"
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute inset-0 rounded-xl bg-[var(--accent-volt)] shadow-[0_2px_14px_rgba(163,230,53,0.22)]"
+                    className="absolute inset-0 rounded-xl bg-[var(--accent-volt)] shadow-[0_2px_14px_var(--accent-primary-glow)]"
                   />
                 )}
                 <Icon
@@ -693,11 +708,23 @@ export default function App() {
             </div>
 
             {/* Global Command Search (`/` or `Ctrl+K`) */}
-            <div ref={searchBoxRef} className="relative flex-1 max-w-md">
+            <div ref={searchBoxRef} role="search" className="relative flex-1 max-w-md min-w-0">
               <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 ref={searchInputRef}
-                type="text"
+                id="akhlij-header-filter"
+                name="akhlij_header_filter"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-form-type="other"
+                aria-label={t.common.commandPlaceholder}
                 value={commandQuery}
                 onFocus={() => setCommandOpen(true)}
                 onChange={(e) => {
@@ -705,7 +732,7 @@ export default function App() {
                   setCommandOpen(true);
                 }}
                 placeholder={t.common.commandPlaceholder}
-                className="w-full h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-input)] ps-10 pe-12 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-all focus:border-[var(--accent-volt)] focus:ring-2 focus:ring-[var(--accent-volt)]/20"
+                className="w-full h-11 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-input)] ps-10 pe-3 sm:pe-12 text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition-all focus:border-[var(--accent-volt)] focus:ring-2 focus:ring-[var(--accent-volt)]/20 [&::-webkit-search-cancel-button]:hidden"
               />
               <kbd
                 dir="ltr"
@@ -722,14 +749,14 @@ export default function App() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute top-full mt-2 inset-x-0 z-50 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+                    className="fixed top-[74px] inset-x-3 z-[60] max-w-[calc(100vw-1.5rem)] sm:absolute sm:top-full sm:inset-x-0 sm:mt-2 sm:min-w-[340px] sm:max-w-none rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
                   >
                     {commandResults.length === 0 ? (
                       <div className="py-7 px-4 text-center text-sm text-[var(--text-muted)]">
                         {t.common.noCommandMatches}
                       </div>
                     ) : (
-                      <div className="divide-y divide-[var(--border-line)] max-h-80 overflow-y-auto">
+                      <div className="divide-y divide-[var(--border-line)] max-h-[min(60dvh,20rem)] overflow-y-auto">
                         {commandResults.map((member) => {
                           const sportLabel = getSportDisplayName(member.sportPlan, lang);
                           const waUrl = buildWhatsAppReminderUrl(
@@ -744,7 +771,7 @@ export default function App() {
                           return (
                             <div
                               key={member.id}
-                              className="flex items-center justify-between gap-2 px-3.5 py-3 hover:bg-[var(--bg-surface-hover)] transition-colors"
+                              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3.5 py-3 bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)] transition-colors"
                             >
                               <button
                                 type="button"
@@ -833,67 +860,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Live Cloudflare D1 Refresh Pill */}
-            <CloudSyncBadge
-              loading={refreshing}
-              error={loadError}
-              lastLoadedAt={lastLoadedAt}
-              lang={lang}
-              onRefresh={() => {
-                void refreshFromD1();
-              }}
-            />
-
-            {/* Real Dark / Light Theme Toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? (lang === 'ar' ? 'الوضع الفاتح' : 'Mode clair') : (lang === 'ar' ? 'الوضع الداكن' : 'Mode sombre')}
-              aria-label={theme === 'dark' ? (lang === 'ar' ? 'الوضع الفاتح' : 'Mode clair') : (lang === 'ar' ? 'الوضع الداكن' : 'Mode sombre')}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--accent-volt-border)] hover:text-[var(--accent-volt)] transition-colors cursor-pointer shrink-0"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4.5 w-4.5 text-[var(--accent-amber)]" />
-              ) : (
-                <Moon className="h-4.5 w-4.5" />
-              )}
-            </button>
-
-            {/* Sliding Segmented AR | FR Toggle */}
-            <div
-              role="group"
-              aria-label="Language switch"
-              className="inline-flex items-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] p-0.5"
-            >
-              {(['ar', 'fr'] as Language[]).map((code) => {
-                const selected = lang === code;
-                return (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => switchLanguage(code)}
-                    className={cn(
-                      'relative px-3 py-1.5 text-xs font-extrabold font-num rounded-lg transition-colors cursor-pointer',
-                      selected
-                        ? 'text-[var(--accent-volt-ink)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {selected && (
-                      <motion.span
-                        layoutId="header-lang-pill"
-                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                        className="absolute inset-0 rounded-lg bg-[var(--accent-volt)]"
-                      />
-                    )}
-                    <span className="relative z-10 uppercase">{code}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-
-
             {isOwner ? (
               <span
                 className="hidden sm:inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-xs font-extrabold text-[var(--accent-cyan)] whitespace-nowrap"
@@ -904,31 +870,44 @@ export default function App() {
             ) : (
               <Button
                 size="sm"
-                className="hidden sm:inline-flex min-h-[42px] h-10.5 px-4 rounded-xl text-sm font-extrabold"
+                className="min-h-[40px] h-10 px-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-extrabold"
                 onClick={handleOpenAddMember}
+                aria-label={t.common.addMember}
               >
-                <Plus className="h-4 w-4" />
-                <span>{t.common.addMember}</span>
+                <Plus className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">{t.common.addMember}</span>
               </Button>
             )}
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              title={lang === 'ar' ? 'خروج' : 'Déconnexion'}
-              aria-label={lang === 'ar' ? 'خروج' : 'Déconnexion'}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 sm:px-3 text-xs font-bold text-[var(--text-secondary)] hover:border-[var(--accent-rose-border)] hover:text-[var(--accent-rose)] transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="h-4 w-4 shrink-0" />
-              <span className="hidden md:inline">
-                {lang === 'ar' ? 'خروج' : 'Déconnexion'}
-              </span>
-            </button>
+            <ProfileMenu
+              role={userRole}
+              lang={lang}
+              theme={theme}
+              accent={accent}
+              onToggleTheme={toggleTheme}
+              onChangeAccent={setAccent}
+              onSwitchLanguage={switchLanguage}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
 
         {/* Active View Viewport */}
         <main className="no-print pb-mobile-nav flex-1 p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto">
+          {isOffline && (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-4 py-2.5 text-xs sm:text-sm font-bold text-[var(--accent-amber)]"
+            >
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span>
+                {lang === 'ar'
+                  ? 'أنت غير متصل بالإنترنت حالياً — قد لا تُحفظ التغييرات الجديدة حتى يعود الاتصال.'
+                  : 'Vous êtes hors ligne — les modifications ne seront pas enregistrées tant que la connexion n’est pas rétablie.'}
+              </span>
+            </div>
+          )}
+
           {loadError && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-4 py-3 text-sm text-[var(--accent-rose)]">
               <div className="flex items-center gap-2 font-bold min-w-0">
@@ -1125,7 +1104,7 @@ export default function App() {
                 className={cn(
                   'flex h-7 w-12 items-center justify-center rounded-xl transition-colors',
                   active
-                    ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_12px_rgba(163,230,53,0.25)]'
+                    ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_12px_var(--accent-primary-glow)]'
                     : 'bg-transparent'
                 )}
               >

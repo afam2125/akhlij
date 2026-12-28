@@ -179,6 +179,7 @@ export interface Member {
   balanceDue?: number;
   paymentStatus?: MemberPaymentStatus;
   activeSubscriptionId?: string | null;
+  insurancePaidUntil?: string | null;
   isDemo?: boolean;
   demoBatch?: string | null;
 }
@@ -228,6 +229,7 @@ export interface Expense {
   amountMAD: number;
   note?: string;
   spentAt: string; // ISO string
+  staffId?: number | string | null;
   isDemo?: boolean;
   demoBatch?: string | null;
   voidedAt?: string | null;
@@ -252,6 +254,16 @@ export interface CashCloseout {
   voidedAt?: string | null;
   voidedByRole?: UserRole | null;
   voidReason?: string | null;
+}
+
+export interface StaffMember {
+  id: number | string;
+  name: string;
+  role: string;
+  monthlySalary: number;
+  isActive: boolean;
+  paidThisMonth: number;
+  remainingToPay: number;
 }
 
 export interface SettingEntry {
