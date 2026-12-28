@@ -5,12 +5,9 @@ import {
   ArrowUpRight,
   Ban,
   BarChart3,
-  Calendar,
   CheckCircle2,
   Clock,
-  Database,
   Download,
-  Eye,
   FileSpreadsheet,
   Receipt,
   Scale,
@@ -24,6 +21,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -66,15 +65,13 @@ import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
 import { VoidRecordDialog, type VoidTarget } from '@/components/modals/VoidRecordDialog';
 import { PurgeDemoDialog } from '@/components/modals/PurgeDemoDialog';
-
-type DatePreset =
-  | 'today'
-  | '7days'
-  | 'thisMonth'
-  | 'lastMonth'
-  | 'thisYear'
-  | 'all'
-  | 'custom';
+import {
+  ReportsPeriodBar,
+  formatMonthYear,
+  getMonthBounds,
+  type ReportsDatePreset,
+} from '@/components/reports/ReportsPeriodBar';
+import { ReportsGamificationStrip } from '@/components/reports/ReportsGamificationStrip';
 
 type ReportTab = 'closeouts' | 'ledger' | 'checkins';
 
@@ -90,12 +87,15 @@ interface HistoryReportsViewProps {
   t: Translations;
   readOnly?: boolean;
   isOwner?: boolean;
+  gymId?: string;
   demoCounts?: DemoCounts;
   onDataChanged?: () => Promise<void>;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
 }
 
-function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
+function getPresetRange(
+  preset: Exclude<ReportsDatePreset, 'custom' | 'month'>
+): {
   start: string;
   end: string;
 } {
@@ -104,28 +104,87 @@ function getPresetRange(preset: Exclude<DatePreset, 'custom'>): {
   switch (preset) {
     case 'today':
       return { start: today, end: today };
+    case 'yesterday': {
+      const y = addDays(today, -1);
+      return { start: y, end: y };
+    }
     case '7days':
       return { start: addDays(today, -6), end: today };
-    case 'thisMonth': {
-      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 1));
-      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-      return { start, end };
-    }
-    case 'lastMonth': {
-      const start = formatLocalDate(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-      const end = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), 0));
-      return { start, end };
-    }
-    case 'thisYear': {
-      const start = `${now.getFullYear()}-01-01`;
-      const end = `${now.getFullYear()}-12-31`;
-      return { start, end };
-    }
-    case 'all': {
+    case 'thisMonth':
+      return getMonthBounds(now.getFullYear(), now.getMonth());
+    case 'all':
       return { start: '2020-01-01', end: `${now.getFullYear() + 1}-12-31` };
-    }
   }
 }
+
+type DeltaValue = number | 'new' | 'none' | null;
+
+function computeDelta(curr: number, prev: number): DeltaValue {
+  if (!Number.isFinite(curr) || !Number.isFinite(prev)) return 'none';
+  if (prev === 0 && curr > 0) return 'new';
+  if (prev === 0) return 'none';
+  const pct = Math.round(((curr - prev) / Math.abs(prev)) * 100);
+  return Number.isFinite(pct) ? pct : 'none';
+}
+
+const DeltaPill: React.FC<{
+  delta: DeltaValue;
+  invertPolarity?: boolean;
+  isAr: boolean;
+}> = ({ delta, invertPolarity = false, isAr }) => {
+  if (delta === null) return null;
+  if (delta === 'none') {
+    return (
+      <span
+        title={isAr ? 'لا توجد بيانات للفترة السابقة' : 'Aucune donnée sur la période précédente'}
+        className="inline-flex items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-num text-[10px] font-extrabold text-[var(--text-muted)] whitespace-nowrap"
+      >
+        —
+      </span>
+    );
+  }
+  if (delta === 'new') {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap',
+          invertPolarity
+            ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+            : 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+        )}
+      >
+        {isAr ? 'جديد' : 'Nouveau'}
+      </span>
+    );
+  }
+  const isPositive = delta > 0;
+  const isZero = delta === 0;
+  const isGood = isZero ? null : invertPolarity ? !isPositive : isPositive;
+  const colorCls =
+    isGood === null
+      ? 'border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'
+      : isGood
+        ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+        : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]';
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-num tabular-nums text-[10px] font-extrabold whitespace-nowrap',
+        colorCls
+      )}
+    >
+      {isPositive ? (
+        <TrendingUp className="h-3 w-3 shrink-0" />
+      ) : delta < 0 ? (
+        <TrendingDown className="h-3 w-3 shrink-0" />
+      ) : null}
+      <span>
+        {isPositive ? '+': delta < 0 ? '−' : ''}
+        {Math.abs(delta)}%
+      </span>
+    </span>
+  );
+};
 
 function isoToLocalDate(iso: string): string {
   const d = new Date(iso);
@@ -145,13 +204,17 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   t,
   readOnly = false,
   isOwner = false,
+  gymId = 'salle-akhlij',
   demoCounts,
   onDataChanged,
   onPrintReceipt,
 }) => {
   const isAr = lang === 'ar';
+  const nowDate = new Date();
   const initialRange = getPresetRange('thisMonth');
-  const [preset, setPreset] = useState<DatePreset>('thisMonth');
+  const [preset, setPreset] = useState<ReportsDatePreset>('thisMonth');
+  const [selectedYear, setSelectedYear] = useState<number>(nowDate.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState<number>(nowDate.getMonth());
   const [startDate, setStartDate] = useState<string>(initialRange.start);
   const [endDate, setEndDate] = useState<string>(initialRange.end);
   const [activeTab, setActiveTab] = useState<ReportTab>('closeouts');
@@ -285,6 +348,19 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     return { active, expiring, expired, total, activePct, expiringPct, expiredPct };
   }, [scopedMembers]);
 
+  // Collection ratio indicator (paid vs. remaining balance, strictly visual separation)
+  const collectionRatio = useMemo(() => {
+    let collectedMAD = 0;
+    let remainingMAD = 0;
+    for (const m of scopedMembers) {
+      collectedMAD += Math.max(0, Number(m.activeAmountPaidMAD || 0));
+      remainingMAD += Math.max(0, Number(m.balanceDueMAD || 0));
+    }
+    const totalMAD = collectedMAD + remainingMAD;
+    const ratioPct = totalMAD > 0 ? Math.round((collectedMAD / totalMAD) * 100) : 100;
+    return { collectedMAD, remainingMAD, totalMAD, ratioPct };
+  }, [scopedMembers]);
+
   // Chart granularity: daily for <= 31 days, monthly for > 31 days
   const rangeSpanDays = Math.max(0, diffDaysFromDate(safeEnd, safeStart)) + 1;
   const isMonthlyChart = rangeSpanDays > 31;
@@ -378,6 +454,137 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
   const hasChartActivity = totalRevenue > 0 || totalExpenses > 0;
 
+  // Period-over-period comparison deltas (client-side only from existing data)
+  const deltaStats = useMemo(() => {
+    if (preset === 'all') return null;
+
+    let prevStart: string;
+    let prevEnd: string;
+    if (preset === 'thisMonth' || preset === 'month') {
+      let py = selectedYear;
+      let pm = selectedMonth - 1;
+      if (pm < 0) {
+        pm = 11;
+        py -= 1;
+      }
+      const prevBounds = getMonthBounds(py, pm);
+      prevStart = prevBounds.start;
+      prevEnd = prevBounds.end;
+    } else {
+      prevEnd = addDays(safeStart, -1);
+      prevStart = addDays(prevEnd, -(rangeSpanDays - 1));
+    }
+
+    const prevRev = payments.reduce((sum, p) => {
+      if (p.voidedAt || !matchesScope(p)) return sum;
+      const d = isoToLocalDate(p.paidAt);
+      return d >= prevStart && d <= prevEnd ? sum + Number(p.amountMAD || 0) : sum;
+    }, 0);
+
+    const prevExp = expenses.reduce((sum, e) => {
+      if (e.voidedAt || !matchesScope(e)) return sum;
+      return e.date >= prevStart && e.date <= prevEnd ? sum + Number(e.amountMAD || 0) : sum;
+    }, 0);
+
+    const prevNet = prevRev - prevExp;
+
+    return {
+      revenue: computeDelta(totalRevenue, prevRev),
+      expenses: computeDelta(totalExpenses, prevExp),
+      netCash: computeDelta(netCash, prevNet),
+    };
+  }, [
+    preset,
+    selectedYear,
+    selectedMonth,
+    safeStart,
+    rangeSpanDays,
+    payments,
+    expenses,
+    effectiveScope,
+    totalRevenue,
+    totalExpenses,
+    netCash,
+  ]);
+
+  // Soft bottom sparkline series (uses chartData when >= 2 points, else 7-day rolling ending at safeEnd)
+  const sparklineData = useMemo(() => {
+    if (chartData.length >= 2) {
+      return chartData.map((b) => ({
+        key: b.key,
+        revenue: b.revenue,
+        expenses: b.expenses,
+      }));
+    }
+    const revByDay = new Map<string, number>();
+    const expByDay = new Map<string, number>();
+    const sStart = addDays(safeEnd, -6);
+
+    for (const p of payments) {
+      if (p.voidedAt || !matchesScope(p)) continue;
+      const d = isoToLocalDate(p.paidAt);
+      if (d >= sStart && d <= safeEnd) {
+        revByDay.set(d, (revByDay.get(d) ?? 0) + Number(p.amountMAD || 0));
+      }
+    }
+    for (const e of expenses) {
+      if (e.voidedAt || !matchesScope(e)) continue;
+      if (e.date >= sStart && e.date <= safeEnd) {
+        expByDay.set(e.date, (expByDay.get(e.date) ?? 0) + Number(e.amountMAD || 0));
+      }
+    }
+
+    const pts: Array<{ key: string; revenue: number; expenses: number }> = [];
+    let cursor = sStart;
+    for (let i = 0; i < 7; i++) {
+      pts.push({
+        key: cursor,
+        revenue: Math.round(revByDay.get(cursor) ?? 0),
+        expenses: Math.round(expByDay.get(cursor) ?? 0),
+      });
+      cursor = addDays(cursor, 1);
+    }
+    return pts;
+  }, [chartData, safeEnd, payments, expenses, effectiveScope]);
+
+  // Monthly collected cash goal metric (real cash only, never unpaid balances)
+  const goalMonth = useMemo(() => {
+    const now = new Date();
+    const useSelected = preset === 'thisMonth' || preset === 'month';
+    const year = useSelected ? selectedYear : now.getFullYear();
+    const month = useSelected ? selectedMonth : now.getMonth();
+    const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+    const collectedCashMAD = payments.reduce((sum, p) => {
+      if (p.voidedAt || !matchesScope(p)) return sum;
+      return isoToLocalDate(p.paidAt).startsWith(prefix) ? sum + Number(p.amountMAD || 0) : sum;
+    }, 0);
+    return {
+      year,
+      month,
+      label: formatMonthYear(year, month, lang),
+      collectedCashMAD,
+    };
+  }, [preset, selectedYear, selectedMonth, payments, effectiveScope, lang]);
+
+  // Closeout streak badge (non-demo, non-voided consecutive closeout days)
+  const closeoutStreak = useMemo(() => {
+    const closedDates = new Set<string>();
+    for (const c of cashCloseouts) {
+      if (!c.isDemo && !c.voidedAt && c.date) {
+        closedDates.add(c.date);
+      }
+    }
+    const today = todayISO();
+    const closedToday = closedDates.has(today);
+    let cursor = closedToday ? today : addDays(today, -1);
+    let days = 0;
+    while (closedDates.has(cursor) && days < 365) {
+      days += 1;
+      cursor = addDays(cursor, -1);
+    }
+    return { days, closedToday };
+  }, [cashCloseouts]);
+
   // Sorted audit datasets
   const sortedCloseouts = useMemo(
     () => periodCloseouts.slice().sort((a, b) => b.closedAt.localeCompare(a.closedAt)),
@@ -462,13 +669,33 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       .sort((a, b) => b.checkedInAt.localeCompare(a.checkedInAt));
   }, [periodCheckins, checkinQuery]);
 
-  const handleSelectPreset = (nextPreset: DatePreset) => {
+  const handleSelectPreset = (nextPreset: Exclude<ReportsDatePreset, 'custom' | 'month'>) => {
     setPreset(nextPreset);
-    if (nextPreset !== 'custom') {
-      const range = getPresetRange(nextPreset);
-      setStartDate(range.start);
-      setEndDate(range.end);
+    const range = getPresetRange(nextPreset);
+    setStartDate(range.start);
+    setEndDate(range.end);
+    if (nextPreset === 'thisMonth') {
+      const now = new Date();
+      setSelectedYear(now.getFullYear());
+      setSelectedMonth(now.getMonth());
     }
+  };
+
+  const handleSelectMonth = (year: number, monthIndex: number) => {
+    const now = new Date();
+    const isCurrentMonth = year === now.getFullYear() && monthIndex === now.getMonth();
+    setSelectedYear(year);
+    setSelectedMonth(monthIndex);
+    setPreset(isCurrentMonth ? 'thisMonth' : 'month');
+    const bounds = getMonthBounds(year, monthIndex);
+    setStartDate(bounds.start);
+    setEndDate(bounds.end);
+  };
+
+  const handleApplyCustomRange = (s: string, e: string) => {
+    setPreset('custom');
+    setStartDate(s);
+    setEndDate(e);
   };
 
   const hasAnyPeriodData =
@@ -680,16 +907,6 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     toast.success(t.reports.jsonExportedToast);
   };
 
-  const presetItems: Array<{ key: DatePreset; label: string }> = [
-    { key: 'today', label: lang === 'ar' ? 'يومي' : 'Journalier' },
-    { key: 'thisMonth', label: lang === 'ar' ? 'شهري' : 'Mensuel' },
-    { key: 'thisYear', label: lang === 'ar' ? 'سنوي' : 'Annuel' },
-    { key: '7days', label: t.reports.preset7Days },
-    { key: 'lastMonth', label: t.reports.presetLastMonth },
-    { key: 'all', label: lang === 'ar' ? 'عرض الكل' : 'Voir tout' },
-    { key: 'custom', label: t.reports.presetCustom },
-  ];
-
   const subTabs: Array<{ key: ReportTab; label: string; count: number }> = [
     { key: 'closeouts', label: t.reports.tabCloseouts, count: sortedCloseouts.length },
     { key: 'ledger', label: t.reports.tabLedger, count: unifiedLedger.length },
@@ -700,70 +917,40 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Global Date Range Bar + Export/Backup Controls */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          {/* Preset Pills */}
-          <div className="flex items-center gap-1 overflow-x-auto max-w-full rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-line)] p-1 w-fit">
-            {presetItems.map((item) => {
-              const active = preset === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => handleSelectPreset(item.key)}
-                  className={cn(
-                    'relative min-h-[40px] rounded-lg px-3.5 py-1.5 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
-                    active
-                      ? 'text-[var(--accent-volt-ink)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="reports-range-pill"
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute inset-0 rounded-lg bg-[var(--accent-volt)]"
-                    />
-                  )}
-                  <span className="relative z-10">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Export CSV + Full JSON Backup */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {readOnly && (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] px-2.5 py-1 text-xs font-extrabold text-[var(--accent-cyan)]">
-                <Eye className="h-3.5 w-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'قراءة فقط' : 'Lecture seule'}</span>
-              </span>
-            )}
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-bold text-[var(--text-muted)] me-1">
-              <Calendar className="h-4 w-4 text-[var(--accent-cyan)]" />
-              <span className="font-num tabular-nums">
-                {formatDisplayDate(safeStart, lang)} → {formatDisplayDate(safeEnd, lang)}
-              </span>
-            </span>
-
-            <Button variant="outline" size="sm" onClick={handleExportJsonBackup} className="min-h-[42px] h-10.5 rounded-xl">
-              <Database className="h-4 w-4 text-[var(--accent-cyan)]" />
-              <span>{t.reports.exportJsonBtn}</span>
-            </Button>
-
-            <Button variant="outline" size="sm" onClick={handleExportCsv} className="min-h-[42px] h-10.5 rounded-xl">
-              <Download className="h-4 w-4" />
-              <span>{t.reports.exportCsvBtn}</span>
-            </Button>
-
-            <Button size="sm" onClick={handleExportExcel} className="min-h-[42px] h-10.5 rounded-xl">
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>{t.reports.exportExcelBtn}</span>
-            </Button>
-          </div>
-        </div>
-
+      {/* Period Navigation, Month Stepper, Custom Popover & Export Bar */}
+      <ReportsPeriodBar
+        preset={preset}
+        selectedYear={selectedYear}
+        selectedMonth={selectedMonth}
+        startDate={startDate}
+        endDate={endDate}
+        safeStart={safeStart}
+        safeEnd={safeEnd}
+        rangeSpanDays={rangeSpanDays}
+        lang={lang}
+        readOnly={readOnly}
+        labels={{
+          today: isAr ? 'اليوم' : 'Aujourd’hui',
+          yesterday: isAr ? 'أمس' : 'Hier',
+          last7Days: isAr ? 'آخر 7 أيام' : '7 derniers jours',
+          thisMonth: isAr ? 'هذا الشهر' : 'Ce mois',
+          all: isAr ? 'عرض الكل' : 'Tout voir',
+          custom: isAr ? 'فترة مخصصة' : 'Personnalisée',
+          fromDate: t.reports.fromDate,
+          toDate: t.reports.toDate,
+          apply: isAr ? 'تطبيق' : 'Appliquer',
+          readOnly: isAr ? 'قراءة فقط' : 'Lecture seule',
+          exportJson: t.reports.exportJsonBtn,
+          exportCsv: t.reports.exportCsvBtn,
+          exportExcel: t.reports.exportExcelBtn,
+        }}
+        onSelectPreset={handleSelectPreset}
+        onSelectMonth={handleSelectMonth}
+        onApplyCustomRange={handleApplyCustomRange}
+        onExportJson={handleExportJsonBackup}
+        onExportCsv={handleExportCsv}
+        onExportExcel={handleExportExcel}
+      >
         {/* OWNER_KEY-only Data Scope Filter & Safe Demo Purge */}
         {isOwner && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[var(--border-line)]">
@@ -812,104 +999,115 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             </Button>
           </div>
         )}
+      </ReportsPeriodBar>
 
-
-
-        {/* Custom Range Date Inputs */}
-        {preset === 'custom' && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--border-line)]"
-          >
-            <div className="flex items-center gap-2">
-              <label htmlFor="report-from-date" className="text-sm font-bold text-[var(--text-secondary)]">
-                {t.reports.fromDate}
-              </label>
-              <Input
-                id="report-from-date"
-                type="date"
-                dir="ltr"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-10.5 w-44 font-num tabular-nums rounded-xl"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <label htmlFor="report-to-date" className="text-sm font-bold text-[var(--text-secondary)]">
-                {t.reports.toDate}
-              </label>
-              <Input
-                id="report-to-date"
-                type="date"
-                dir="ltr"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-10.5 w-44 font-num tabular-nums rounded-xl"
-              />
-            </div>
-          </motion.div>
-        )}
-      </Card>
-
-
-      {/* KPI Bento Row (4 Clean Cards) */}
+      {/* KPI Bento Row (4 Clean Cards with deltas, sparklines & hover-lift) */}
       <motion.div
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
       >
         {/* 1. Total Revenue */}
-        <Card className="p-5 flex flex-col justify-between min-h-[146px] border-t-2 border-t-[var(--accent-volt)]">
-          <div className="flex items-center justify-between gap-2">
+        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] border-t-2 border-t-[var(--accent-volt)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-volt-border)]">
+          <div className="relative z-10 flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiRevenue}</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
               <TrendingUp className="h-4.5 w-4.5" />
             </span>
           </div>
-          <div className="my-2 flex items-baseline gap-1.5">
-            <AnimatedNumber
-              value={totalRevenue}
-              className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-[var(--accent-volt)]"
-            />
-            <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+          <div className="relative z-10 my-2 flex flex-wrap items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5">
+              <AnimatedNumber
+                value={totalRevenue}
+                className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-[var(--accent-volt)]"
+              />
+              <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+            </div>
+            {deltaStats && <DeltaPill delta={deltaStats.revenue} isAr={isAr} />}
           </div>
-          <p className="font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
+          <p className="relative z-10 font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
             {t.reports.kpiRevenueCount.replace('{n}', String(activePayments.length))}
             {periodPayments.length > activePayments.length
               ? ` · ${periodPayments.length - activePayments.length} ${isAr ? 'ملغى' : 'annulé'}`
               : ''}
           </p>
+          {/* Soft bottom sparkline */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 sm:h-11 opacity-75" dir="ltr" aria-hidden="true">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={sparklineData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="kpi-rev-spark" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#A3E635" stopOpacity={0.32} />
+                    <stop offset="100%" stopColor="#A3E635" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="key" hide reversed={false} />
+                <YAxis hide domain={[0, 'auto']} />
+                <Area
+                  type="monotone"
+                  dataKey="revenue"
+                  stroke="#A3E635"
+                  strokeWidth={1.75}
+                  fill="url(#kpi-rev-spark)"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </Card>
 
         {/* 2. Total Expenses */}
-        <Card className="p-5 flex flex-col justify-between min-h-[146px] border-t-2 border-t-[var(--accent-rose)]">
-          <div className="flex items-center justify-between gap-2">
+        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] border-t-2 border-t-[var(--accent-rose)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-rose-border)]">
+          <div className="relative z-10 flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiExpenses}</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
               <TrendingDown className="h-4.5 w-4.5" />
             </span>
           </div>
-          <div className="my-2 flex items-baseline gap-1.5">
-            <AnimatedNumber
-              value={totalExpenses}
-              className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-[var(--accent-rose)]"
-            />
-            <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+          <div className="relative z-10 my-2 flex flex-wrap items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5">
+              <AnimatedNumber
+                value={totalExpenses}
+                className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-[var(--accent-rose)]"
+              />
+              <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+            </div>
+            {deltaStats && <DeltaPill delta={deltaStats.expenses} invertPolarity isAr={isAr} />}
           </div>
-          <p className="font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
+          <p className="relative z-10 font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
             {t.reports.kpiExpensesCount.replace('{n}', String(activeExpenses.length))}
             {periodExpenses.length > activeExpenses.length
               ? ` · ${periodExpenses.length - activeExpenses.length} ${isAr ? 'ملغى' : 'annulé'}`
               : ''}
           </p>
+          {/* Soft bottom sparkline */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 sm:h-11 opacity-75" dir="ltr" aria-hidden="true">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={sparklineData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="kpi-exp-spark" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#FB7185" stopOpacity={0.3} />
+                    <stop offset="100%" stopColor="#FB7185" stopOpacity={0.0} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="key" hide reversed={false} />
+                <YAxis hide domain={[0, 'auto']} />
+                <Area
+                  type="monotone"
+                  dataKey="expenses"
+                  stroke="#FB7185"
+                  strokeWidth={1.75}
+                  fill="url(#kpi-exp-spark)"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </Card>
 
-        {/* 3. Net Cash (Hero Athletic Command Card) */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--accent-volt-border)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-panel)] flex flex-col justify-between min-h-[146px]">
+        {/* 3. Net Cash (Hero Athletic Command Card — Primary lime halo anchored here) */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--accent-volt-border)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-[var(--shadow-panel)] flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-volt)]">
           <div
             className="pointer-events-none absolute -top-10 -end-10 h-36 w-36 rounded-full"
             style={{
@@ -922,20 +1120,23 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           />
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-primary)]">{t.reports.kpiNetCash}</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]">
               <Wallet className="h-4.5 w-4.5" />
             </span>
           </div>
-          <div className="relative my-2 flex items-baseline gap-1.5">
-            <AnimatedNumber
-              value={netCash}
-              format={(n) => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-US')}`}
-              className={cn(
-                'text-3xl sm:text-[34px] font-extrabold tracking-tight',
-                netCash >= 0 ? 'text-[var(--text-primary)]' : 'text-[var(--accent-rose)]'
-              )}
-            />
-            <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+          <div className="relative my-2 flex flex-wrap items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5">
+              <AnimatedNumber
+                value={netCash}
+                format={(n) => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('en-US')}`}
+                className={cn(
+                  'text-3xl sm:text-[34px] font-extrabold tracking-tight',
+                  netCash >= 0 ? 'text-[var(--text-primary)]' : 'text-[var(--accent-rose)]'
+                )}
+              />
+              <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+            </div>
+            {deltaStats && <DeltaPill delta={deltaStats.netCash} isAr={isAr} />}
           </div>
           <p className="relative text-xs font-medium text-[var(--text-muted)]">
             {t.reports.kpiNetSubtitle}
@@ -943,43 +1144,57 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         </div>
 
         {/* 4. Cumulative Cash Variance */}
-        <Card className="p-5 flex flex-col justify-between min-h-[146px]">
+        <Card className="p-4 sm:p-5 flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiVariance}</span>
             <span
               className={cn(
-                'flex h-9 w-9 items-center justify-center rounded-xl',
-                varianceState === 'balanced'
-                  ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
-                  : varianceState === 'shortage'
-                    ? 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
-                    : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl',
+                activeCloseouts.length === 0
+                  ? 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                  : varianceState === 'balanced'
+                    ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                    : varianceState === 'shortage'
+                      ? 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+                      : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
               )}
             >
-              {varianceState === 'balanced' ? (
+              {activeCloseouts.length === 0 ? (
+                <Clock className="h-4.5 w-4.5" />
+              ) : varianceState === 'balanced' ? (
                 <CheckCircle2 className="h-4.5 w-4.5" />
               ) : (
                 <Scale className="h-4.5 w-4.5" />
               )}
             </span>
           </div>
-          <div className="my-2 flex items-baseline gap-1.5">
-            <AnimatedNumber
-              value={cumulativeVariance}
-              format={(n) => {
-                const rounded = Math.round(n);
-                return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US')}`;
-              }}
-              className={cn(
-                'text-3xl sm:text-[34px] font-extrabold tracking-tight',
-                varianceState === 'balanced'
-                  ? 'text-[var(--accent-volt)]'
-                  : varianceState === 'shortage'
-                    ? 'text-[var(--accent-rose)]'
-                    : 'text-[var(--accent-amber)]'
-              )}
-            />
-            <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+          <div className="my-2 flex flex-wrap items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5">
+              <AnimatedNumber
+                value={cumulativeVariance}
+                format={(n) => {
+                  const rounded = Math.round(n);
+                  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded).toLocaleString('en-US')}`;
+                }}
+                className={cn(
+                  'text-3xl sm:text-[34px] font-extrabold tracking-tight',
+                  activeCloseouts.length === 0
+                    ? 'text-[var(--text-muted)]'
+                    : varianceState === 'balanced'
+                      ? 'text-[var(--accent-volt)]'
+                      : varianceState === 'shortage'
+                        ? 'text-[var(--accent-rose)]'
+                        : 'text-[var(--accent-amber)]'
+                )}
+              />
+              <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
+            </div>
+            {activeCloseouts.length === 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)] whitespace-nowrap">
+                <Clock className="h-3 w-3 shrink-0" />
+                <span>{isAr ? 'لم يُغلق الصندوق بعد' : 'Clôture non effectuée'}</span>
+              </span>
+            )}
           </div>
           <p className="font-num tabular-nums text-xs font-semibold text-[var(--text-muted)]">
             {t.reports.kpiCloseoutsCount.replace('{n}', String(activeCloseouts.length))}
@@ -989,6 +1204,18 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </p>
         </Card>
       </motion.div>
+
+      {/* Light Gamification Strip: Monthly Collected Cash Goal & Closeout Streak */}
+      <ReportsGamificationStrip
+        gymId={gymId}
+        scope={effectiveScope}
+        monthLabel={goalMonth.label}
+        collectedCashMAD={goalMonth.collectedCashMAD}
+        closeoutStreakDays={closeoutStreak.days}
+        closedToday={closeoutStreak.closedToday}
+        lang={lang}
+        currencyLabel={currencyLabel}
+      />
 
       {/* Active vs. Expiring / Expired Members Summary Strip */}
       <Card className="p-4 sm:p-5 space-y-3.5">
@@ -1025,6 +1252,47 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
               <span>{t.status.expired}</span>
               <span className="font-num tabular-nums text-sm">{memberStats.expired}</span>
             </span>
+            {/* Compact Collection Ratio indicator (Paid vs Remaining Balance) */}
+            <div
+              className="flex flex-col gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-1.5 w-full sm:w-auto sm:min-w-[168px]"
+              title={isAr ? 'نسبة تحصيل الاشتراكات الجارية (دون خلطها بسيولة الصندوق)' : 'Taux de recouvrement des abonnements en cours'}
+            >
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                <span className="text-[var(--text-secondary)]">
+                  {isAr ? 'نسبة التحصيل' : 'Recouvrement'}
+                </span>
+                <span
+                  className={cn(
+                    'font-num tabular-nums font-extrabold',
+                    collectionRatio.remainingMAD > 0
+                      ? 'text-[var(--accent-amber)]'
+                      : 'text-[var(--accent-volt)]'
+                  )}
+                >
+                  {collectionRatio.ratioPct}%
+                </span>
+              </div>
+              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-input)]">
+                <div
+                  style={{ width: `${collectionRatio.ratioPct}%` }}
+                  className="h-full bg-[var(--accent-volt)] transition-all duration-300"
+                />
+                {collectionRatio.remainingMAD > 0 && (
+                  <div
+                    style={{ width: `${Math.max(0, 100 - collectionRatio.ratioPct)}%` }}
+                    className="h-full bg-[var(--accent-amber)] transition-all duration-300"
+                  />
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2 font-num tabular-nums text-[10px] font-bold">
+                <span className="text-[var(--accent-volt)]">
+                  {isAr ? 'المدفوع' : 'Payé'}: {formatMAD(collectionRatio.collectedMAD)}
+                </span>
+                <span className={collectionRatio.remainingMAD > 0 ? 'text-[var(--accent-amber)]' : 'text-[var(--text-muted)]'}>
+                  {isAr ? 'الباقي' : 'Reste'}: {formatMAD(collectionRatio.remainingMAD)}
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1070,7 +1338,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </div>
           <span className="font-num tabular-nums inline-flex items-center gap-2 rounded-full bg-[var(--bg-surface-2)] border border-[var(--border-line)] px-3.5 py-1 text-xs font-bold text-[var(--text-secondary)] w-fit">
             <span>{formatDisplayDate(safeStart, lang)}</span>
-            <span aria-hidden="true">→</span>
+            <span aria-hidden="true">{isAr ? '←' : '→'}</span>
             <span>{formatDisplayDate(safeEnd, lang)}</span>
           </span>
         </CardHeader>
@@ -1144,7 +1412,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
       {/* 3 Audit Sub-Tabs */}
       <div className="space-y-3.5">
-        <div className="inline-flex items-center gap-1 overflow-x-auto max-w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-line)] p-1 w-fit">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-line)] p-1 w-full sm:w-fit">
           {subTabs.map((tab) => {
             const active = activeTab === tab.key;
             return (

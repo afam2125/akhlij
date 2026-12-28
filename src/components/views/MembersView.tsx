@@ -251,8 +251,155 @@ export const MembersView: React.FC<MembersViewProps> = ({
           </Button>
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
+        <>
+          {/* Mobile card list (no sideways table scrolling, clear PARTIAL/UNPAID & Encaisser actions) */}
+          <div className="md:hidden space-y-2.5">
+            {filtered.map((member) => {
+              const sportLabel = getSportDisplayName(member.sportPlan, lang);
+              const showWA =
+                member.computedStatus === 'expiring' ||
+                member.computedStatus === 'expired';
+              const colorKey = member.sportPlan?.colorBadge ?? 'emerald';
+              const startBorderClass =
+                colorKey === 'indigo' || colorKey === 'rose'
+                  ? 'border-s-[3px] border-s-[var(--accent-rose)]'
+                  : colorKey === 'teal' || colorKey === 'amber' || colorKey === 'sky'
+                    ? 'border-s-[3px] border-s-[var(--accent-cyan)]'
+                    : 'border-s-[3px] border-s-[var(--accent-volt)]';
+              const waUrl = buildWhatsAppReminderUrl(
+                member.phone,
+                member.fullName,
+                member.computedStatus,
+                member.latestPayment?.endDate ?? null,
+                member.daysRemaining,
+                sportLabel,
+                lang
+              );
+              return (
+                <Card
+                  key={`m-${member.id}`}
+                  className={cn('p-3.5 space-y-3', startBorderClass)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(member)}
+                    className="w-full flex items-start gap-3 text-start cursor-pointer"
+                  >
+                    <MemberAvatar
+                      name={member.fullName}
+                      photoBase64={member.photoBase64}
+                      colorBadge={colorKey}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[15px] font-extrabold text-[var(--text-primary)] truncate">
+                          {member.fullName}
+                        </p>
+                        {member.isDemo && (
+                          <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                            TEST
+                          </span>
+                        )}
+                        <AgeBadge ageGroup={member.ageGroup} t={t} />
+                      </div>
+                      <p className="text-xs text-[var(--text-muted)] font-num tabular-nums truncate">
+                        <span className="font-bold text-[var(--text-secondary)]">
+                          {member.memberCode}
+                        </span>
+                        {member.phone ? (
+                          <span className="ms-1.5" dir="ltr">· {member.phone}</span>
+                        ) : null}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <SportBadge label={sportLabel} colorBadge={colorKey} />
+                        <StatusText status={member.computedStatus} t={t} pill size="sm" />
+                        <PaymentStatusBadge
+                          status={member.paymentStatus}
+                          balanceDueMAD={member.balanceDueMAD}
+                          lang={lang}
+                        />
+                      </div>
+                      <p className="font-num tabular-nums text-[11px] font-semibold text-[var(--text-muted)] pt-0.5">
+                        {formatDisplayDate(member.latestPayment?.endDate, lang)}
+                        <span className="mx-1.5" aria-hidden="true">·</span>
+                        {formatRemainingLabel(member.daysRemaining, t)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-line)]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onCollectPayment(member)}
+                          className="min-h-[40px] h-10 px-3 text-xs font-extrabold rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80"
+                        >
+                          <Banknote className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'تحصيل دفعة' : 'Encaisser'}</span>
+                        </Button>
+                      )}
+                      {!readOnly && (
+                        <Button
+                          size="sm"
+                          onClick={() => onRenew(member)}
+                          className="min-h-[40px] h-10 px-3 text-xs font-extrabold rounded-xl"
+                        >
+                          {t.common.renew}
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {showWA && (
+                        <Button
+                          variant="whatsapp"
+                          size="icon"
+                          asChild
+                          className="h-10 w-10 rounded-xl"
+                          title={t.common.whatsapp}
+                        >
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={t.common.whatsapp}
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </a>
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10"
+                        onClick={() => onPrintCard(member)}
+                        title={t.common.qrCard}
+                        aria-label={t.common.qrCard}
+                      >
+                        <QrCode className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10"
+                        onClick={() => onOpenDetail(member)}
+                        title={t.members.detailTitle}
+                        aria-label={t.members.detailTitle}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+
+          <Card className="hidden md:block overflow-hidden">
+            <div className="overflow-x-auto">
             <table className="w-full text-[15px]">
               <thead className="bg-[var(--bg-surface-2)] border-b border-[var(--border-line)] text-xs uppercase tracking-wide text-[var(--text-muted)]">
                 <tr>
@@ -430,8 +577,9 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
-        </Card>
+            </div>
+          </Card>
+        </>
       )}
     </div>
   );

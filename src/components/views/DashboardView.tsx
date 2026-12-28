@@ -629,7 +629,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </button>
 
-                      <div className="flex items-center gap-2 shrink-0 sm:ms-3">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 sm:ms-3">
                         {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
                           <Button
                             size="sm"
@@ -765,7 +765,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                     <div
                       key={member.id}
-                      className="flex items-center justify-between gap-2.5 px-4 py-4 hover:bg-[var(--bg-surface-hover)] transition-colors"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3.5 sm:py-4 hover:bg-[var(--bg-surface-hover)] transition-colors"
                     >
                       <button
                         type="button"
@@ -809,7 +809,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </div>
                       </button>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end sm:self-auto">
                         {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
                           <Button
                             size="icon"
