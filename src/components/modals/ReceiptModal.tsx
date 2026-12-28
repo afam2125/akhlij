@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Ban,
   Check,
   Copy,
+  FileText,
   MessageCircle,
   Printer,
   Receipt as ReceiptIcon,
@@ -17,6 +19,10 @@ import {
   buildReceiptShareText,
   buildReceiptWhatsAppUrl,
 } from '@/lib/receipt-text';
+import {
+  ThermalReceiptPaper,
+  type ReceiptPaperSize,
+} from '@/components/modals/ThermalReceiptPaper';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -26,6 +32,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+
+type ReceiptPreviewTab = 'whatsapp' | 'ticket';
 
 interface ReceiptModalProps {
   open: boolean;
@@ -37,6 +45,16 @@ interface ReceiptModalProps {
   t: Translations;
 }
 
+const PRINT_STYLE_ID = 'akhlij-receipt-page-style';
+
+function cleanupReceiptPrintMode() {
+  if (typeof document === 'undefined') return;
+  delete document.body.dataset.printingReceipt;
+  delete document.body.dataset.receiptSize;
+  const styleEl = document.getElementById(PRINT_STYLE_ID);
+  if (styleEl) styleEl.remove();
+}
+
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   open,
   onOpenChange,
@@ -46,14 +64,39 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   lang,
 }) => {
   const [receiptLang, setReceiptLang] = useState<Language>(lang);
+  const [paperSize, setPaperSize] = useState<ReceiptPaperSize>('80mm');
+  const [printSize, setPrintSize] = useState<ReceiptPaperSize>('80mm');
+  const [lastThermalSize, setLastThermalSize] = useState<'80mm' | '58mm'>('80mm');
+  const [previewTab, setPreviewTab] = useState<ReceiptPreviewTab>('whatsapp');
   const [copied, setCopied] = useState(false);
+  const printCleanupTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (open) {
       setReceiptLang(lang);
       setCopied(false);
+      setPreviewTab('whatsapp');
     }
   }, [open, lang]);
+
+  useEffect(() => {
+    const handleAfterPrint = () => {
+      if (printCleanupTimerRef.current !== null) {
+        window.clearTimeout(printCleanupTimerRef.current);
+        printCleanupTimerRef.current = null;
+      }
+      cleanupReceiptPrintMode();
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      if (printCleanupTimerRef.current !== null) {
+        window.clearTimeout(printCleanupTimerRef.current);
+        printCleanupTimerRef.current = null;
+      }
+      cleanupReceiptPrintMode();
+    };
+  }, []);
 
   const sportPlan = useMemo(
     () =>
@@ -94,6 +137,52 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const isReceiptAr = receiptLang === 'ar';
   const isVoided = data.isVoided;
 
+  const handleSelectPaperSize = (size: ReceiptPaperSize) => {
+    setPaperSize(size);
+    setPrintSize(size);
+    if (size === '80mm' || size === '58mm') {
+      setLastThermalSize(size);
+    }
+    setPreviewTab('ticket');
+  };
+
+  const triggerIsolatedPrint = (targetSize: ReceiptPaperSize) => {
+    setPrintSize(targetSize);
+    if (targetSize === '80mm' || targetSize === '58mm') {
+      setLastThermalSize(targetSize);
+    }
+
+    // Apply exact @page rules for thermal roll / A4 sheet before printing
+    cleanupReceiptPrintMode();
+    const styleEl = document.createElement('style');
+    styleEl.id = PRINT_STYLE_ID;
+    const pageRule =
+      targetSize === '58mm'
+        ? '@page { size: 58mm auto; margin: 4mm; }'
+        : targetSize === '80mm'
+          ? '@page { size: 80mm auto; margin: 4mm; }'
+          : '@page { size: A4 portrait; margin: 4mm; }';
+    styleEl.textContent = `@media print { ${pageRule} }`;
+    document.head.appendChild(styleEl);
+
+    document.body.dataset.printingReceipt = '1';
+    document.body.dataset.receiptSize = targetSize;
+
+    // Wait one animation frame so portal updates to targetSize before browser snapshots print layout
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.print();
+        if (printCleanupTimerRef.current !== null) {
+          window.clearTimeout(printCleanupTimerRef.current);
+        }
+        printCleanupTimerRef.current = window.setTimeout(() => {
+          cleanupReceiptPrintMode();
+          printCleanupTimerRef.current = null;
+        }, 1200);
+      });
+    });
+  };
+
   const handleCopy = async () => {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -110,14 +199,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         document.body.removeChild(ta);
       }
       setCopied(true);
-      toast.success(
-        isModalAr ? 'تم نسخ نص الوصل' : 'Texte du reçu copié'
-      );
+      toast.success(isModalAr ? 'تم نسخ نص الوصل' : 'Texte du reçu copié');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      toast.error(
-        isModalAr ? 'تعذر نسخ النص' : 'Impossible de copier le texte'
-      );
+      toast.error(isModalAr ? 'تعذر نسخ النص' : 'Impossible de copier le texte');
     }
   };
 
@@ -146,256 +231,292 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     openWhatsAppFallback();
   };
 
+  const activeThermalSize: '80mm' | '58mm' =
+    paperSize === '58mm' || paperSize === '80mm' ? paperSize : lastThermalSize;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        dir={isModalAr ? 'rtl' : 'ltr'}
-        className="max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 gap-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:p-0 print:bg-white"
-      >
-        <DialogHeader className="no-print space-y-1">
-          <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
-            {isVoided ? (
-              <Ban className="h-5 w-5 text-[var(--accent-rose)] shrink-0" />
-            ) : (
-              <ReceiptIcon className="h-5 w-5 text-[var(--accent-emerald)] shrink-0" />
-            )}
-            <span>
-              {isVoided
-                ? isModalAr
-                  ? 'إشعار إلغاء الوصل'
-                  : 'Avis d’annulation'
-                : isModalAr
-                  ? 'إرسال الوصل'
-                  : 'Envoyer le reçu'}
-            </span>
-          </DialogTitle>
-          <DialogDescription className="text-xs sm:text-sm">
-            <span className="font-num tabular-nums font-bold" dir="ltr">
-              {data.refCode}
-            </span>{' '}
-            · {member.fullName}
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Language Toggle (AR / FR) for preview & outgoing text */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
-            {(['ar', 'fr'] as Language[]).map((opt) => {
-              const active = receiptLang === opt;
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => setReceiptLang(opt)}
-                  className={cn(
-                    'rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
-                    active
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  )}
-                >
-                  {opt === 'ar' ? 'العربية' : 'Français'}
-                </button>
-              );
-            })}
-          </div>
-
-          {normalizedPhone ? (
-            <span
-              dir="ltr"
-              className="text-[11px] font-bold text-[var(--text-muted)] font-num tabular-nums"
-            >
-              +{normalizedPhone}
-            </span>
-          ) : (
-            <span className="text-[11px] font-bold text-[var(--accent-amber)]">
-              {isModalAr ? 'لا يوجد رقم هاتف' : 'Aucun téléphone'}
-            </span>
-          )}
-        </div>
-
-        {/* Voided Warning Banner */}
-        {isVoided && (
-          <div className="no-print flex items-center gap-2 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--accent-rose)]">
-            <Ban className="h-4 w-4 shrink-0" />
-            <span>
-              {isModalAr
-                ? 'ملغى — هذا الوصل غير صالح كإثبات للأداء'
-                : 'Annulé — Ce reçu n’est plus valable comme justificatif'}
-            </span>
-          </div>
-        )}
-
-        {/* Live WhatsApp Message Text Preview */}
-        <div className="no-print space-y-1.5">
-          <p className="text-[11px] font-bold text-[var(--text-muted)]">
-            {isModalAr ? 'معاينة رسالة واتساب' : 'Aperçu du message WhatsApp'}
-          </p>
-          <pre
-            dir={isReceiptAr ? 'rtl' : 'ltr'}
-            className={cn(
-              'whitespace-pre-wrap break-words rounded-2xl border p-4 text-[13px] sm:text-sm leading-relaxed font-sans',
-              isVoided
-                ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/30 text-[var(--text-primary)]'
-                : 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/25 text-[var(--text-primary)]'
-            )}
-          >
-            {shareText}
-          </pre>
-        </div>
-
-        {/* Clean Single-Receipt Print/PDF Layout (separate from monthly A4 report) */}
-        <div
-          dir={isReceiptAr ? 'rtl' : 'ltr'}
-          className="print-only-portal print-receipt-a4 hidden print:block mx-auto w-full max-w-[420px] rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 text-sm space-y-4"
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          dir={isModalAr ? 'rtl' : 'ltr'}
+          className="no-print max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 gap-4"
         >
-          <div className="text-center pb-3 border-b border-dashed border-slate-300 space-y-1">
-            <h2 className="text-lg font-extrabold tracking-tight" dir="ltr">
-              {data.gymName}
-            </h2>
-            <p className="text-xs text-slate-500">
-              دوار اخليج، أوريكا · Douar Akhlij, Ourika
-            </p>
-            {isVoided && (
-              <p className="mt-2 inline-block rounded-full border border-rose-300 bg-rose-50 px-3 py-0.5 text-xs font-extrabold text-rose-700">
-                {isReceiptAr ? 'ملغى' : 'Annulé'}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2 text-sm">
-            <p className="font-bold">
-              {isReceiptAr
-                ? `السلام عليكم ${data.memberName}،`
-                : `Bonjour ${data.memberName},`}
-            </p>
-            <p className="text-slate-600 text-xs">
-              {isVoided
-                ? isReceiptAr
-                  ? 'هاد الوصل تم إلغاؤه وما بقاش صالح كإثبات للأداء.'
-                  : 'Ce reçu a été annulé et n’est plus valable comme justificatif de paiement.'
-                : isReceiptAr
-                  ? 'توصلنا بأداء الاشتراك ديالك في القاعة:'
-                  : 'Nous avons bien reçu votre paiement :'}
-            </p>
-          </div>
-
-          <div className="space-y-2 py-3 border-y border-dashed border-slate-300 text-xs sm:text-sm">
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-slate-500">
-                {isReceiptAr ? 'الخدمة' : 'Service'}
-              </span>
-              <span className="font-bold text-end">{data.serviceLabel}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">
+          <DialogHeader className="no-print space-y-1">
+            <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
+              {isVoided ? (
+                <Ban className="h-5 w-5 text-[var(--accent-rose)] shrink-0" />
+              ) : (
+                <ReceiptIcon className="h-5 w-5 text-[var(--accent-emerald)] shrink-0" />
+              )}
+              <span>
                 {isVoided
-                  ? isReceiptAr
-                    ? 'المبلغ الملغى'
-                    : 'Montant annulé'
-                  : isReceiptAr
-                    ? 'المبلغ'
-                    : 'Montant'}
+                  ? isModalAr
+                    ? 'إشعار إلغاء الوصل'
+                    : 'Avis d’annulation'
+                  : isModalAr
+                    ? 'إرسال الوصل'
+                    : 'Envoyer le reçu'}
               </span>
+            </DialogTitle>
+            <DialogDescription className="text-xs sm:text-sm">
+              <span className="font-num tabular-nums font-bold" dir="ltr">
+                {data.refCode}
+              </span>{' '}
+              · {member.fullName}
+            </DialogDescription>
+          </DialogHeader>
+
+          {/* Language Toggle + Preview Tab Switcher */}
+          <div className="no-print flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
+              {(['ar', 'fr'] as Language[]).map((opt) => {
+                const active = receiptLang === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setReceiptLang(opt)}
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
+                      active
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {opt === 'ar' ? 'العربية' : 'Français'}
+                  </button>
+                );
+              })}
+            </div>
+
+            {normalizedPhone ? (
               <span
                 dir="ltr"
-                className={cn(
-                  'font-extrabold tabular-nums text-base',
-                  isVoided ? 'line-through text-rose-700' : 'text-emerald-700'
-                )}
+                className="text-[11px] font-bold text-[var(--text-muted)] font-num tabular-nums"
               >
-                {data.amountText} {isReceiptAr ? 'درهم' : 'DH'}
+                +{normalizedPhone}
+              </span>
+            ) : (
+              <span className="text-[11px] font-bold text-[var(--accent-amber)]">
+                {isModalAr ? 'لا يوجد رقم هاتف' : 'Aucun téléphone'}
+              </span>
+            )}
+          </div>
+
+          {/* Voided Warning Banner */}
+          {isVoided && (
+            <div className="no-print flex items-center gap-2 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--accent-rose)]">
+              <Ban className="h-4 w-4 shrink-0" />
+              <span>
+                {isModalAr
+                  ? 'ملغى — هذا الوصل غير صالح كإثبات للأداء وتم تعطيل الإرسال عبر واتساب.'
+                  : 'Annulé — Ce reçu n’est plus valable et l’envoi WhatsApp est désactivé.'}
               </span>
             </div>
-            {!isVoided && (
-              <>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-slate-500">
-                    {isReceiptAr ? 'صالح إلى غاية' : 'Valide jusqu’au'}
-                  </span>
-                  <span dir="ltr" className="font-bold tabular-nums">
-                    {data.planEndDate}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-slate-500">
-                    {isReceiptAr ? 'التأمين السنوي' : 'Assurance annuelle'}
-                  </span>
-                  <span className="font-semibold text-end">
-                    {data.insuranceText.replace(/[\u2066\u2069]/g, '')}
-                  </span>
-                </div>
-              </>
-            )}
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-slate-500">
-                {isReceiptAr ? 'المرجع' : 'Référence'}
-              </span>
-              <span dir="ltr" className="font-bold tabular-nums">
-                {data.refCode} • {data.txDate}
-              </span>
+          )}
+
+          {/* Mode Tabs: WhatsApp Message Preview vs Live Thermal/A4 Ticket Preview */}
+          <div className="no-print grid grid-cols-2 gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
+            <button
+              type="button"
+              onClick={() => setPreviewTab('whatsapp')}
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
+                previewTab === 'whatsapp'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{isModalAr ? 'رسالة واتساب' : 'Message WhatsApp'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewTab('ticket')}
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 rounded-lg py-2 px-2 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
+                previewTab === 'ticket'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              )}
+            >
+              <Printer className="h-3.5 w-3.5 shrink-0" />
+              <span>{isModalAr ? 'معاينة التذكرة' : 'Aperçu ticket'}</span>
+            </button>
+          </div>
+
+          {/* Tab Body */}
+          {previewTab === 'whatsapp' ? (
+            <div className="no-print space-y-1.5">
+              <p className="text-[11px] font-bold text-[var(--text-muted)]">
+                {isModalAr ? 'معاينة رسالة واتساب' : 'Aperçu du message WhatsApp'}
+              </p>
+              <pre
+                dir={isReceiptAr ? 'rtl' : 'ltr'}
+                className={cn(
+                  'whitespace-pre-wrap break-words rounded-2xl border p-4 text-[13px] sm:text-sm leading-relaxed font-sans',
+                  isVoided
+                    ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/30 text-[var(--text-primary)]'
+                    : 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/25 text-[var(--text-primary)]'
+                )}
+              >
+                {shareText}
+              </pre>
+            </div>
+          ) : (
+            <div className="no-print space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold text-[var(--text-muted)]">
+                  {isModalAr
+                    ? `معاينة الطباعة (${paperSize === 'a4' ? 'A4' : paperSize})`
+                    : `Aperçu d’impression (${paperSize === 'a4' ? 'A4' : paperSize})`}
+                </p>
+                <span className="text-[10px] font-bold text-[var(--text-muted)]" dir="ltr">
+                  {paperSize === '58mm'
+                    ? '48mm / 58mm'
+                    : paperSize === '80mm'
+                      ? '72mm / 80mm'
+                      : 'A4 PDF'}
+                </span>
+              </div>
+              <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-canvas)] p-3 sm:p-4 overflow-x-auto max-h-[380px] overflow-y-auto">
+                <ThermalReceiptPaper
+                  data={data}
+                  paperSize={paperSize}
+                  isPreview
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Paper Size Selector (80mm default, 58mm, A4) */}
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-3 py-2">
+            <span className="text-[11px] font-extrabold text-[var(--text-secondary)]">
+              {isModalAr ? 'حجم الورق' : 'Format papier'}
+            </span>
+            <div className="inline-flex items-center gap-1" role="radiogroup" aria-label={isModalAr ? 'حجم الورق' : 'Format papier'}>
+              {(
+                [
+                  { id: '80mm', label: '80mm' },
+                  { id: '58mm', label: '58mm' },
+                  { id: 'a4', label: 'A4' },
+                ] as Array<{ id: ReceiptPaperSize; label: string }>
+              ).map((opt) => {
+                const active = paperSize === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => handleSelectPaperSize(opt.id)}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap font-num tabular-nums',
+                      active
+                        ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-sm'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <p className="text-center text-xs font-semibold text-slate-600 pt-1">
-            {isVoided
-              ? isReceiptAr
-                ? 'لأي استفسار، مرحبا بك فمكتب الاستقبال.'
-                : 'Pour toute information, veuillez passer à l’accueil.'
-              : isReceiptAr
-                ? 'مرحبا بك فالقاعة فأي وقت!'
-                : 'Bienvenue à la salle à tout moment !'}
-          </p>
-        </div>
+          {/* Modal Footer Actions: Keep WhatsApp, Share, Copy + Add Thermal Print & Print/PDF */}
+          <div className="no-print space-y-2 pt-0.5">
+            <div className="grid grid-cols-3 gap-2">
+              {isVoided ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled
+                  title={
+                    isModalAr
+                      ? 'لا يمكن إرسال وصل ملغى كوصل صالح عبر واتساب'
+                      : 'Impossible d’envoyer un reçu annulé comme justificatif valide'
+                  }
+                  className="h-11 rounded-xl font-extrabold text-xs sm:text-sm opacity-50 cursor-not-allowed"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" />
+                  <span>WhatsApp</span>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  variant="whatsapp"
+                  className="h-11 rounded-xl font-extrabold text-xs sm:text-sm"
+                >
+                  <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                    <MessageCircle className="h-4 w-4 shrink-0" />
+                    <span>WhatsApp</span>
+                  </a>
+                </Button>
+              )}
 
-        {/* Action Buttons: WhatsApp, Share, Copy, Print/PDF */}
-        <div className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-          <Button
-            asChild
-            variant="whatsapp"
-            className="h-11 rounded-xl font-extrabold text-xs sm:text-sm col-span-2 sm:col-span-1"
-          >
-            <a href={waUrl} target="_blank" rel="noopener noreferrer">
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>WhatsApp</span>
-            </a>
-          </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+                onClick={() => void handleShare()}
+              >
+                <Share2 className="h-4 w-4 shrink-0" />
+                <span>{isModalAr ? 'مشاركة' : 'Partager'}</span>
+              </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
-            onClick={() => void handleShare()}
-          >
-            <Share2 className="h-4 w-4 shrink-0" />
-            <span>{isModalAr ? 'مشاركة' : 'Partager'}</span>
-          </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+                onClick={() => void handleCopy()}
+              >
+                {copied ? (
+                  <Check className="h-4 w-4 shrink-0 text-[var(--accent-emerald)]" />
+                ) : (
+                  <Copy className="h-4 w-4 shrink-0" />
+                )}
+                <span>{isModalAr ? 'نسخ' : 'Copier'}</span>
+              </Button>
+            </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
-            onClick={() => void handleCopy()}
-          >
-            {copied ? (
-              <Check className="h-4 w-4 shrink-0 text-[var(--accent-emerald)]" />
-            ) : (
-              <Copy className="h-4 w-4 shrink-0" />
-            )}
-            <span>{isModalAr ? 'نسخ' : 'Copier'}</span>
-          </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                className="h-11 rounded-xl font-extrabold text-xs sm:text-sm"
+                onClick={() => triggerIsolatedPrint(activeThermalSize)}
+              >
+                <Printer className="h-4 w-4 shrink-0" />
+                <span>
+                  {isModalAr
+                    ? `طباعة حرارية (${activeThermalSize})`
+                    : `Thermique (${activeThermalSize})`}
+                </span>
+              </Button>
 
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
-            onClick={() => window.print()}
-          >
-            <Printer className="h-4 w-4 shrink-0" />
-            <span>{isModalAr ? 'طباعة / PDF' : 'PDF'}</span>
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+                onClick={() => triggerIsolatedPrint('a4')}
+              >
+                <FileText className="h-4 w-4 shrink-0" />
+                <span>{isModalAr ? 'طباعة / PDF' : 'Imprimer / PDF'}</span>
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Isolated Print-Only Portal outside Dialog & dark backdrop */}
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="receipt-print-portal" aria-hidden="true">
+            <ThermalReceiptPaper data={data} paperSize={printSize} />
+          </div>,
+          document.body
+        )}
+    </>
   );
 };

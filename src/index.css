@@ -384,6 +384,24 @@ html.light[data-accent="gold"] {
   }
 }
 
+
+/* Thermal receipt helpers (used both in modal preview and @media print) */
+.thermal-isolate {
+  unicode-bidi: isolate;
+}
+
+.thermal-divider-bottom {
+  border-bottom: 1px dashed #000000;
+}
+
+.thermal-divider-top {
+  border-top: 1px dashed #000000;
+}
+
+.receipt-print-portal {
+  display: none;
+}
+
 /* Print styles ALWAYS force crisp white paper & dark ink for receipts and QR cards */
 @media print {
   @page {
@@ -435,6 +453,64 @@ html.light[data-accent="gold"] {
     padding: 10mm !important;
     border: 1px solid #cbd5e1 !important;
     box-shadow: none !important;
+  }
+
+  /* Isolated single-receipt print mode (hides app shell, modal backdrop, audit logs, and buttons) */
+  body[data-printing-receipt="1"] > *:not(.receipt-print-portal) {
+    display: none !important;
+  }
+
+  body[data-printing-receipt="1"] .receipt-print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .thermal-receipt {
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .thermal-receipt * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+  }
+
+  .thermal-receipt[data-paper-size="80mm"] {
+    width: 72mm !important;
+    max-width: 72mm !important;
+    padding: 2mm 1.5mm !important;
+    font-size: 11px !important;
+  }
+
+  .thermal-receipt[data-paper-size="58mm"] {
+    width: 48mm !important;
+    max-width: 48mm !important;
+    padding: 1.5mm 1mm !important;
+    font-size: 9.5px !important;
+  }
+
+  .thermal-receipt[data-paper-size="a4"] {
+    width: 170mm !important;
+    max-width: 170mm !important;
+    padding: 8mm 10mm !important;
+    font-size: 13px !important;
+  }
+
+  .thermal-void-stamp {
+    border: 2px solid #000000 !important;
+    color: #000000 !important;
+    background: #ffffff !important;
   }
 
   .print-member-card {
