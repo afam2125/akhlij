@@ -10,6 +10,8 @@ const DEFAULT_GYM_ID = 'akhlij';
 const DATA_DIR = path.resolve(__dirname, '.data');
 const DATA_FILE = path.join(DATA_DIR, 'akhlij-db.json');
 
+type AccessRole = 'owner' | 'gerant';
+
 interface CloseoutRow {
   id: string;
   gym_id: string;
@@ -21,6 +23,11 @@ interface CloseoutRow {
   actual_cash: number;
   variance: number;
   notes: string;
+  is_demo: number;
+  demo_batch: string | null;
+  voided_at: string | null;
+  voided_by_role: AccessRole | null;
+  void_reason: string | null;
   updated_at: string;
 }
 
@@ -33,28 +40,57 @@ interface TransactionRow {
   payment_method: string;
   label: string;
   occurred_at: string;
+  is_demo: number;
+  demo_batch: string | null;
+  voided_at: string | null;
+  voided_by_role: AccessRole | null;
+  void_reason: string | null;
   updated_at: string;
+}
+
+interface AuditLogRow {
+  id: number;
+  created_at: string;
+  actor_role: AccessRole;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  is_demo: number;
+  summary_json: string | null;
+  ip_or_ua: string | null;
 }
 
 interface StoreShape {
   closeouts: CloseoutRow[];
   transactions: TransactionRow[];
   sportsPlans: Array<Record<string, unknown> & { id: number }>;
-  members: Array<Record<string, unknown> & { id: number }>;
-  checkins: Array<Record<string, unknown> & { id: number; memberId?: number; checkedInAt?: string }>;
+  members: Array<Record<string, unknown> & { id: number; isDemo?: boolean; demoBatch?: string | null }>;
+  checkins: Array<
+    Record<string, unknown> & {
+      id: number;
+      memberId?: number;
+      checkedInAt?: string;
+      isDemo?: boolean;
+      demoBatch?: string | null;
+    }
+  >;
   paymentMeta: Record<string, Record<string, unknown>>;
   settings: Record<string, unknown>;
+  auditLogs: AuditLogRow[];
 }
 
-const EMPTY_STORE: StoreShape = {
-  closeouts: [],
-  transactions: [],
-  sportsPlans: [],
-  members: [],
-  checkins: [],
-  paymentMeta: {},
-  settings: {},
-};
+function createEmptyStore(): StoreShape {
+  return {
+    closeouts: [],
+    transactions: [],
+    sportsPlans: [],
+    members: [],
+    checkins: [],
+    paymentMeta: {},
+    settings: {},
+    auditLogs: [],
+  };
+}
 
 function asFiniteNum(value: unknown, fallback = 0): number {
   const n = Number(value);
@@ -63,6 +99,18 @@ function asFiniteNum(value: unknown, fallback = 0): number {
 
 function asStr(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
+}
+
+function asBoolInt(value: unknown): 0 | 1 {
+  return value === true || value === 1 || value === '1' ? 1 : 0;
+}
+
+function getClientMeta(req: Request): string {
+  const rawIp = req.header('cf-connecting-ip') || req.header('x-forwarded-for')?.split(',')[0] || req.ip || '';
+  const ip = rawIp.trim().slice(0, 64);
+  const ua = (req.header('user-agent') || '').trim().slice(0, 120);
+  if (ip && ua) return `${ip} | ${ua}`;
+  return ip || ua || 'unknown';
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -74,7 +122,7 @@ function timingSafeEqual(a: string, b: string): boolean {
   return mismatch === 0;
 }
 
-function resolveAccessRole(req: Request): 'owner' | 'gerant' | null {
+function resolveAccessRole(req: Request): AccessRole | null {
   const gerantKey = typeof process.env.GERANT_KEY === 'string' ? process.env.GERANT_KEY.trim() : '';
   const ownerKey = typeof process.env.OWNER_KEY === 'string' ? process.env.OWNER_KEY.trim() : '';
 
@@ -99,31 +147,50 @@ function resolveAccessRole(req: Request): 'owner' | 'gerant' | null {
 function readStore(): StoreShape {
   try {
     if (!fs.existsSync(DATA_FILE)) {
-      return {
-        closeouts: [],
-        transactions: [],
-        sportsPlans: [],
-        members: [],
-        checkins: [],
-        paymentMeta: {},
-        settings: {},
-      };
+      return createEmptyStore();
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<StoreShape>;
     return {
-      closeouts: Array.isArray(parsed.closeouts) ? parsed.closeouts : [],
-      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      closeouts: Array.isArray(parsed.closeouts)
+        ? parsed.closeouts.map((c) => ({
+            ...c,
+            is_demo: asBoolInt((c as unknown as Record<string, unknown>).is_demo ?? (c as unknown as Record<string, unknown>).isDemo),
+            demo_batch:
+              typeof c.demo_batch === 'string' ? c.demo_batch : null,
+            voided_at: typeof c.voided_at === 'string' ? c.voided_at : null,
+            voided_by_role:
+              c.voided_by_role === 'owner' || c.voided_by_role === 'gerant'
+                ? c.voided_by_role
+                : null,
+            void_reason: typeof c.void_reason === 'string' ? c.void_reason : null,
+          }))
+        : [],
+      transactions: Array.isArray(parsed.transactions)
+        ? parsed.transactions.map((t) => ({
+            ...t,
+            is_demo: asBoolInt((t as unknown as Record<string, unknown>).is_demo ?? (t as unknown as Record<string, unknown>).isDemo),
+            demo_batch:
+              typeof t.demo_batch === 'string' ? t.demo_batch : null,
+            voided_at: typeof t.voided_at === 'string' ? t.voided_at : null,
+            voided_by_role:
+              t.voided_by_role === 'owner' || t.voided_by_role === 'gerant'
+                ? t.voided_by_role
+                : null,
+            void_reason: typeof t.void_reason === 'string' ? t.void_reason : null,
+          }))
+        : [],
       sportsPlans: Array.isArray(parsed.sportsPlans) ? parsed.sportsPlans : [],
       members: Array.isArray(parsed.members) ? parsed.members : [],
       checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
       paymentMeta:
         parsed.paymentMeta && typeof parsed.paymentMeta === 'object' ? parsed.paymentMeta : {},
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     };
   } catch (err) {
     console.error('[server] failed to read store:', err);
-    return { ...EMPTY_STORE, paymentMeta: {}, settings: {} };
+    return createEmptyStore();
   }
 }
 
@@ -134,9 +201,77 @@ function writeStore(store: StoreShape): void {
   fs.renameSync(tmpFile, DATA_FILE);
 }
 
-function upsertCloseout(store: StoreShape, c: Record<string, unknown>): CloseoutRow {
+function appendAudit(
+  store: StoreShape,
+  req: Request,
+  input: {
+    actorRole: AccessRole;
+    action: string;
+    entityType: string;
+    entityId?: string | number | null;
+    isDemo?: boolean | number;
+    summary?: Record<string, unknown> | null;
+  }
+): void {
+  const nextId =
+    store.auditLogs.length > 0 ? Math.max(...store.auditLogs.map((l) => l.id || 0)) + 1 : 1;
+  store.auditLogs.push({
+    id: nextId,
+    created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    actor_role: input.actorRole,
+    action: input.action.slice(0, 60),
+    entity_type: input.entityType.slice(0, 60),
+    entity_id:
+      input.entityId === null || input.entityId === undefined ? null : String(input.entityId),
+    is_demo: asBoolInt(input.isDemo),
+    summary_json: input.summary ? JSON.stringify(input.summary).slice(0, 2000) : null,
+    ip_or_ua: getClientMeta(req),
+  });
+}
+
+function computeDemoCounts(store: StoreShape) {
+  const members = store.members.filter((m) => m.isDemo === true).length;
+  const payments = store.transactions.filter(
+    (t) => t.gym_id === DEFAULT_GYM_ID && t.is_demo === 1 && t.type !== 'expense'
+  ).length;
+  const expenses = store.transactions.filter(
+    (t) => t.gym_id === DEFAULT_GYM_ID && t.is_demo === 1 && t.type === 'expense'
+  ).length;
+  const checkins = store.checkins.filter((c) => c.isDemo === true).length;
+  const closeouts = store.closeouts.filter(
+    (c) => c.gym_id === DEFAULT_GYM_ID && c.is_demo === 1
+  ).length;
+  return {
+    members,
+    payments,
+    expenses,
+    checkins,
+    closeouts,
+    total: members + payments + expenses + checkins + closeouts,
+  };
+}
+
+function memberExists(store: StoreShape, memberId: number): boolean {
+  if (!Number.isSafeInteger(memberId) || memberId <= 0) return false;
+  return store.members.some((m) => m.id === memberId);
+}
+
+function upsertCloseout(
+  store: StoreShape,
+  c: Record<string, unknown>,
+  role: AccessRole
+): { status: number; error?: string; record?: CloseoutRow } {
   const id = asStr(c.id).trim() || `closeout-${Date.now()}`;
   const date = asStr(c.date).trim() || new Date().toISOString().slice(0, 10);
+
+  const existingById = store.closeouts.find((r) => r.id === id && r.gym_id === DEFAULT_GYM_ID);
+  const existingByDate = store.closeouts.find(
+    (r) => r.gym_id === DEFAULT_GYM_ID && r.date === date && !r.voided_at && r.id !== id
+  );
+  if (role === 'gerant' && (existingById || existingByDate)) {
+    return { status: 403, error: 'Closed period cannot be modified by gerant' };
+  }
+
   const openingFloat = asFiniteNum(c.opening_float, 0);
   const cashPayments = asFiniteNum(c.cash_payments, 0);
   const expenses = asFiniteNum(c.expenses, 0);
@@ -144,6 +279,11 @@ function upsertCloseout(store: StoreShape, c: Record<string, unknown>): Closeout
   const actualCash = asFiniteNum(c.actual_cash, 0);
   const variance = asFiniteNum(c.variance, actualCash - expectedCash);
   const notes = asStr(c.notes, '').slice(0, 500);
+  const isDemo = asBoolInt(c.is_demo ?? c.isDemo);
+  const demoBatch = isDemo
+    ? asStr(c.demo_batch ?? c.demoBatch, 'manual').trim().slice(0, 80) || 'manual'
+    : null;
+
   const saved: CloseoutRow = {
     id,
     gym_id: DEFAULT_GYM_ID,
@@ -155,6 +295,11 @@ function upsertCloseout(store: StoreShape, c: Record<string, unknown>): Closeout
     actual_cash: actualCash,
     variance,
     notes,
+    is_demo: isDemo,
+    demo_batch: demoBatch,
+    voided_at: null,
+    voided_by_role: null,
+    void_reason: null,
     updated_at: new Date().toISOString(),
   };
 
@@ -162,22 +307,53 @@ function upsertCloseout(store: StoreShape, c: Record<string, unknown>): Closeout
   if (idx >= 0) store.closeouts[idx] = saved;
   else store.closeouts.push(saved);
 
-  return saved;
+  return { status: 200, record: saved };
 }
 
-function upsertTransaction(store: StoreShape, t: Record<string, unknown>): TransactionRow {
+function upsertTransaction(
+  store: StoreShape,
+  t: Record<string, unknown>
+): { status: number; error?: string; record?: TransactionRow; existed?: boolean } {
   const rawType = asStr(t.type).toLowerCase();
   const type: 'payment' | 'expense' = rawType === 'expense' ? 'expense' : 'payment';
   const id = asStr(t.id).trim() || `${type}-${Date.now()}`;
+  const amount = asFiniteNum(t.amount, NaN);
+  if (!Number.isFinite(amount) || amount < 0) {
+    return { status: 400, error: 'Invalid transaction amount' };
+  }
+
+  if (type === 'payment' && t.meta && typeof t.meta === 'object') {
+    const meta = t.meta as Record<string, unknown>;
+    const memberId = asFiniteNum(meta.memberId, 0);
+    if (memberId > 0 && !memberExists(store, memberId)) {
+      return { status: 400, error: 'Referenced member does not exist' };
+    }
+  }
+
+  const existing = store.transactions.find((r) => r.id === id && r.gym_id === DEFAULT_GYM_ID);
+  if (existing && existing.voided_at) {
+    return { status: 409, error: 'Voided transactions cannot be modified' };
+  }
+
+  const isDemo = asBoolInt(t.is_demo ?? t.isDemo);
+  const demoBatch = isDemo
+    ? asStr(t.demo_batch ?? t.demoBatch, 'manual').trim().slice(0, 80) || 'manual'
+    : null;
+
   const saved: TransactionRow = {
     id,
     gym_id: DEFAULT_GYM_ID,
     type,
     category: asStr(t.category, '').slice(0, 120),
-    amount: asFiniteNum(t.amount, 0),
+    amount,
     payment_method: asStr(t.payment_method, 'cash').slice(0, 40),
     label: asStr(t.label, '').slice(0, 300),
     occurred_at: asStr(t.occurred_at).trim() || new Date().toISOString().slice(0, 19),
+    is_demo: isDemo,
+    demo_batch: demoBatch,
+    voided_at: null,
+    voided_by_role: null,
+    void_reason: null,
     updated_at: new Date().toISOString(),
   };
 
@@ -189,20 +365,105 @@ function upsertTransaction(store: StoreShape, t: Record<string, unknown>): Trans
     store.paymentMeta[id] = t.meta as Record<string, unknown>;
   }
 
-  return saved;
+  return { status: 200, existed: Boolean(existing), record: saved };
+}
+
+function handleSoftVoid(
+  store: StoreShape,
+  req: Request,
+  role: AccessRole,
+  body: Record<string, unknown>
+): { status: number; payload: Record<string, unknown> } {
+  const entityType = asStr(body.entityType ?? body.targetKind ?? body.type).toLowerCase();
+  const id = asStr(body.id).trim();
+  const reason = asStr(body.reason ?? body.void_reason).trim().slice(0, 300);
+
+  if (!id) return { status: 400, payload: { ok: false, error: 'Missing record id' } };
+  if (!reason) return { status: 400, payload: { ok: false, error: 'Void reason is required' } };
+
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+  if (entityType === 'closeout') {
+    if (role !== 'owner') {
+      return {
+        status: 403,
+        payload: { ok: false, error: 'Only OWNER_KEY can void a closed period' },
+      };
+    }
+    const row = store.closeouts.find((c) => c.id === id && c.gym_id === DEFAULT_GYM_ID);
+    if (!row) return { status: 404, payload: { ok: false, error: 'Closeout not found' } };
+    if (row.voided_at) {
+      return { status: 409, payload: { ok: false, error: 'Closeout is already voided' } };
+    }
+    row.voided_at = now;
+    row.voided_by_role = role;
+    row.void_reason = reason;
+    row.updated_at = now;
+    appendAudit(store, req, {
+      actorRole: role,
+      action: 'void',
+      entityType: 'closeout',
+      entityId: id,
+      isDemo: row.is_demo,
+      summary: {
+        date: row.date,
+        expected_cash: row.expected_cash,
+        actual_cash: row.actual_cash,
+        variance: row.variance,
+        reason,
+      },
+    });
+    return { status: 200, payload: { ok: true, id, record: row } };
+  }
+
+  if (entityType === 'transaction' || entityType === 'payment' || entityType === 'expense') {
+    const row = store.transactions.find((t) => t.id === id && t.gym_id === DEFAULT_GYM_ID);
+    if (!row) return { status: 404, payload: { ok: false, error: 'Transaction not found' } };
+    if (row.voided_at) {
+      return { status: 409, payload: { ok: false, error: 'Transaction is already voided' } };
+    }
+    row.voided_at = now;
+    row.voided_by_role = role;
+    row.void_reason = reason;
+    row.updated_at = now;
+    appendAudit(store, req, {
+      actorRole: role,
+      action: 'void',
+      entityType: row.type,
+      entityId: id,
+      isDemo: row.is_demo,
+      summary: {
+        amount: row.amount,
+        category: row.category,
+        label: row.label,
+        occurred_at: row.occurred_at,
+        reason,
+      },
+    });
+    return { status: 200, payload: { ok: true, id, record: row } };
+  }
+
+  return { status: 400, payload: { ok: false, error: 'Unsupported entity type for void' } };
 }
 
 function upsertByNumericId<T extends Record<string, unknown> & { id: number }>(
   list: T[],
   rec: Record<string, unknown>
-): T {
+): { record: T; existed: boolean } {
   const id =
     typeof rec.id === 'number' && Number.isSafeInteger(rec.id) && rec.id > 0 ? rec.id : Date.now();
-  const saved = { ...rec, id } as T;
+  const isDemo = Boolean(asBoolInt(rec.isDemo ?? rec.is_demo));
+  const demoBatch = isDemo
+    ? asStr(rec.demoBatch ?? rec.demo_batch, 'manual').trim().slice(0, 80) || 'manual'
+    : null;
+  const saved = { ...rec, id, isDemo, demoBatch } as unknown as T;
   const idx = list.findIndex((item) => item.id === id);
-  if (idx >= 0) list[idx] = saved;
-  else list.push(saved);
-  return saved;
+  if (idx >= 0) {
+    list[idx] = saved;
+    return { record: saved, existed: true };
+  }
+  list.push(saved);
+  return { record: saved, existed: false };
 }
 
 async function startServer(): Promise<void> {
@@ -219,8 +480,134 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, role });
   });
 
+  app.get('/api/audit', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+    if (role !== 'owner') {
+      res.status(403).json({ ok: false, error: 'Audit log is restricted to OWNER_KEY' });
+      return;
+    }
+    const store = readStore();
+    const action = asStr(req.query.action).trim().toLowerCase();
+    const actorRole = asStr(req.query.role).trim().toLowerCase();
+    const isDemoParam = asStr(req.query.is_demo).trim().toLowerCase();
+    const from = asStr(req.query.from).trim();
+    const to = asStr(req.query.to).trim();
+    const rawLimit = Number(req.query.limit || 200);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 500) : 200;
+
+    const logs = store.auditLogs
+      .slice()
+      .sort((a, b) => b.id - a.id)
+      .filter((row) => {
+        if (action && action !== 'all' && row.action.toLowerCase() !== action) return false;
+        if ((actorRole === 'owner' || actorRole === 'gerant') && row.actor_role !== actorRole)
+          return false;
+        if ((isDemoParam === '1' || isDemoParam === 'true') && row.is_demo !== 1) return false;
+        if ((isDemoParam === '0' || isDemoParam === 'false') && row.is_demo !== 0) return false;
+        const day = row.created_at.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(from) && day < from) return false;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(to) && day > to) return false;
+        return true;
+      })
+      .slice(0, limit)
+      .map((r) => ({
+        id: r.id,
+        createdAt: r.created_at,
+        actorRole: r.actor_role,
+        action: r.action,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        isDemo: r.is_demo === 1,
+        summaryJson: r.summary_json,
+        ipOrUa: r.ip_or_ua,
+      }));
+
+    res.json({ ok: true, logs });
+  });
+
+  app.all('/api/audit', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(405).json({ ok: false, error: 'Audit log is append-only' });
+  });
+
+  app.post('/api/demo-purge', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+    if (role !== 'owner') {
+      res.status(403).json({ ok: false, error: 'Demo purge is restricted to OWNER_KEY' });
+      return;
+    }
+    const body = req.body as { confirmCount?: unknown } | null;
+    const store = readStore();
+    const counts = computeDemoCounts(store);
+    const confirmNum = Number(body?.confirmCount);
+    if (!Number.isInteger(confirmNum) || confirmNum !== counts.total) {
+      res.status(400).json({
+        ok: false,
+        error: 'Confirmation count does not match the number of demo records.',
+        expectedCount: counts.total,
+        demoCounts: counts,
+      });
+      return;
+    }
+    if (counts.total === 0) {
+      res.json({ ok: true, deleted: counts });
+      return;
+    }
+
+    const demoTxIds = new Set(
+      store.transactions
+        .filter((t) => t.gym_id === DEFAULT_GYM_ID && t.is_demo === 1)
+        .map((t) => t.id)
+    );
+    const demoMemberIds = new Set(
+      store.members.filter((m) => m.isDemo === true).map((m) => m.id)
+    );
+
+    let paymentMetaCleared = 0;
+    for (const txId of demoTxIds) {
+      if (txId in store.paymentMeta) {
+        delete store.paymentMeta[txId];
+        paymentMetaCleared++;
+      }
+    }
+
+    store.checkins = store.checkins.filter(
+      (c) => c.isDemo !== true && !(typeof c.memberId === 'number' && demoMemberIds.has(c.memberId))
+    );
+    store.transactions = store.transactions.filter(
+      (t) => !(t.gym_id === DEFAULT_GYM_ID && t.is_demo === 1)
+    );
+    store.closeouts = store.closeouts.filter(
+      (c) => !(c.gym_id === DEFAULT_GYM_ID && c.is_demo === 1)
+    );
+    store.members = store.members.filter((m) => m.isDemo !== true);
+
+    appendAudit(store, req, {
+      actorRole: role,
+      action: 'demo_purge',
+      entityType: 'demo_batch',
+      entityId: null,
+      isDemo: true,
+      summary: { ...counts, paymentMetaCleared },
+    });
+
+    writeStore(store);
+    res.json({ ok: true, deleted: counts });
+  });
+
   app.get('/api/sync', (req: Request, res: Response) => {
     const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
     if (!role) {
       res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
       return;
@@ -242,7 +629,6 @@ async function startServer(): Promise<void> {
     const rawFloat = Number(store.settings.openingFloatMAD);
     const openingFloatMAD = Number.isFinite(rawFloat) && rawFloat >= 0 ? rawFloat : 0;
 
-    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       gymId: DEFAULT_GYM_ID,
@@ -253,17 +639,33 @@ async function startServer(): Promise<void> {
       checkins,
       paymentMeta: store.paymentMeta,
       openingFloatMAD,
+      demoCounts: computeDemoCounts(store),
     });
   });
 
-  app.post('/api/sync', (req: Request, res: Response) => {
+  app.patch('/api/sync', (req: Request, res: Response) => {
     const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
     if (!role) {
       res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
       return;
     }
-    if (role !== 'gerant') {
-      res.status(403).json({ ok: false, error: 'Owner account is read-only' });
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+      return;
+    }
+    const store = readStore();
+    const result = handleSoftVoid(store, req, role, body);
+    if (result.status === 200) writeStore(store);
+    res.status(result.status).json(result.payload);
+  });
+
+  app.post('/api/sync', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
       return;
     }
 
@@ -277,40 +679,147 @@ async function startServer(): Promise<void> {
     const kind = asStr(body.kind).toLowerCase();
 
     try {
+      if (kind === 'export_log') {
+        const rawExport = asStr(body.exportType).toLowerCase();
+        const action =
+          rawExport === 'excel_export' || rawExport === 'csv_export' ? rawExport : 'json_export';
+        appendAudit(store, req, {
+          actorRole: role,
+          action,
+          entityType: 'export',
+          entityId: new Date().toISOString().slice(0, 10),
+          isDemo: false,
+          summary:
+            body.summary && typeof body.summary === 'object'
+              ? (body.summary as Record<string, unknown>)
+              : {},
+        });
+        writeStore(store);
+        res.json({ ok: true, logged: action });
+        return;
+      }
+
+      if (kind === 'void') {
+        const result = handleSoftVoid(store, req, role, body);
+        if (result.status === 200) writeStore(store);
+        res.status(result.status).json(result.payload);
+        return;
+      }
+
+      if (role !== 'gerant') {
+        res.status(403).json({ ok: false, error: 'Owner account is read-only' });
+        return;
+      }
+
       if (kind === 'closeout' || (body.closeout && typeof body.closeout === 'object')) {
         const target = (body.record ?? body.closeout) as Record<string, unknown>;
-        const saved = upsertCloseout(store, target);
+        const result = upsertCloseout(store, target, role);
+        if (result.status !== 200 || !result.record) {
+          res.status(result.status).json({ ok: false, error: result.error });
+          return;
+        }
+        appendAudit(store, req, {
+          actorRole: role,
+          action: 'closeout',
+          entityType: 'closeout',
+          entityId: result.record.id,
+          isDemo: result.record.is_demo,
+          summary: {
+            date: result.record.date,
+            expected_cash: result.record.expected_cash,
+            actual_cash: result.record.actual_cash,
+            variance: result.record.variance,
+          },
+        });
         writeStore(store);
-        res.json({ ok: true, record: saved, closeout: saved });
+        res.json({ ok: true, record: result.record, closeout: result.record });
         return;
       }
 
       if (kind === 'transaction' || (body.transaction && typeof body.transaction === 'object')) {
         const target = (body.record ?? body.transaction) as Record<string, unknown>;
-        const saved = upsertTransaction(store, target);
+        const result = upsertTransaction(store, target);
+        if (result.status !== 200 || !result.record) {
+          res.status(result.status).json({ ok: false, error: result.error });
+          return;
+        }
+        appendAudit(store, req, {
+          actorRole: role,
+          action: result.existed ? 'update' : 'create',
+          entityType: result.record.type,
+          entityId: result.record.id,
+          isDemo: result.record.is_demo,
+          summary: {
+            amount: result.record.amount,
+            category: result.record.category,
+            payment_method: result.record.payment_method,
+            label: result.record.label,
+          },
+        });
         writeStore(store);
-        res.json({ ok: true, record: saved, transaction: saved });
+        res.json({ ok: true, record: result.record, transaction: result.record });
         return;
       }
 
       if (kind === 'member' && body.record && typeof body.record === 'object') {
-        const saved = upsertByNumericId(store.members, body.record as Record<string, unknown>);
+        const { record, existed } = upsertByNumericId(
+          store.members,
+          body.record as Record<string, unknown>
+        );
+        appendAudit(store, req, {
+          actorRole: role,
+          action: existed ? 'update' : 'create',
+          entityType: 'member',
+          entityId: record.id,
+          isDemo: record.isDemo,
+          summary: { memberCode: record.memberCode, fullName: record.fullName },
+        });
         writeStore(store);
-        res.json({ ok: true, record: saved });
+        res.json({ ok: true, record });
         return;
       }
 
       if (kind === 'checkin' && body.record && typeof body.record === 'object') {
-        const saved = upsertByNumericId(store.checkins, body.record as Record<string, unknown>);
+        const rec = body.record as Record<string, unknown>;
+        const memberId = asFiniteNum(rec.memberId, 0);
+        if (!memberExists(store, memberId)) {
+          res.status(400).json({ ok: false, error: 'Referenced member does not exist' });
+          return;
+        }
+        const { record } = upsertByNumericId(store.checkins, rec);
+        appendAudit(store, req, {
+          actorRole: role,
+          action: 'create',
+          entityType: 'checkin',
+          entityId: record.id,
+          isDemo: record.isDemo,
+          summary: {
+            memberId,
+            memberCode: record.memberCode,
+            fullName: record.fullName,
+            wasExpired: Boolean(record.wasExpired),
+          },
+        });
         writeStore(store);
-        res.json({ ok: true, record: saved });
+        res.json({ ok: true, record });
         return;
       }
 
       if (kind === 'sport_plan' && body.record && typeof body.record === 'object') {
-        const saved = upsertByNumericId(store.sportsPlans, body.record as Record<string, unknown>);
+        const { record, existed } = upsertByNumericId(
+          store.sportsPlans,
+          body.record as Record<string, unknown>
+        );
+        appendAudit(store, req, {
+          actorRole: role,
+          action: existed ? 'update' : 'create',
+          entityType: 'sport_plan',
+          entityId: record.id,
+          isDemo: false,
+          summary: { nameFr: record.nameFr, monthlyPriceMAD: record.monthlyPriceMAD },
+        });
         writeStore(store);
-        res.json({ ok: true, record: saved });
+        res.json({ ok: true, record });
         return;
       }
 
@@ -321,6 +830,14 @@ async function startServer(): Promise<void> {
           return;
         }
         store.settings[key] = body.value ?? null;
+        appendAudit(store, req, {
+          actorRole: role,
+          action: 'update',
+          entityType: 'setting',
+          entityId: key,
+          isDemo: false,
+          summary: { key, value: body.value ?? null },
+        });
         writeStore(store);
         res.json({ ok: true, key, value: body.value ?? null });
         return;
@@ -338,13 +855,41 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const savedCloseouts = closeoutsInput
-        .filter((c) => c && typeof c === 'object')
-        .map((c) => upsertCloseout(store, c));
-      const savedTransactions = transactionsInput
-        .filter((t) => t && typeof t === 'object')
-        .map((t) => upsertTransaction(store, t));
+      const savedCloseouts: CloseoutRow[] = [];
+      for (const c of closeoutsInput) {
+        if (c && typeof c === 'object') {
+          const result = upsertCloseout(store, c, role);
+          if (result.status !== 200 || !result.record) {
+            res.status(result.status).json({ ok: false, error: result.error });
+            return;
+          }
+          savedCloseouts.push(result.record);
+        }
+      }
 
+      const savedTransactions: TransactionRow[] = [];
+      for (const t of transactionsInput) {
+        if (t && typeof t === 'object') {
+          const result = upsertTransaction(store, t);
+          if (result.status !== 200 || !result.record) {
+            res.status(result.status).json({ ok: false, error: result.error });
+            return;
+          }
+          savedTransactions.push(result.record);
+        }
+      }
+
+      appendAudit(store, req, {
+        actorRole: role,
+        action: 'update',
+        entityType: 'batch',
+        entityId: null,
+        isDemo: false,
+        summary: {
+          closeouts: savedCloseouts.length,
+          transactions: savedTransactions.length,
+        },
+      });
       writeStore(store);
       res.json({
         ok: true,
@@ -360,12 +905,16 @@ async function startServer(): Promise<void> {
 
   app.delete('/api/sync', (req: Request, res: Response) => {
     const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
     if (!role) {
       res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
       return;
     }
-    if (role !== 'gerant') {
-      res.status(403).json({ ok: false, error: 'Owner account is read-only' });
+    if (role !== 'owner') {
+      res.status(403).json({
+        ok: false,
+        error: 'Hard delete is disabled for gerant. Use soft-void with a reason instead.',
+      });
       return;
     }
 
@@ -381,35 +930,75 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const store = readStore();
-    if (kind === 'closeout') {
-      store.closeouts = store.closeouts.filter((r) => !(r.id === id && r.gym_id === DEFAULT_GYM_ID));
-    } else if (kind === 'transaction' || kind === 'payment' || kind === 'expense') {
-      store.transactions = store.transactions.filter(
-        (r) => !(r.id === id && r.gym_id === DEFAULT_GYM_ID)
-      );
-      delete store.paymentMeta[id];
-    } else if (kind === 'member') {
-      const numericId = Number(id);
-      if (Number.isSafeInteger(numericId)) {
-        store.members = store.members.filter((m) => m.id !== numericId);
-        store.checkins = store.checkins.filter((c) => c.memberId !== numericId);
-      }
-    } else if (kind === 'sport_plan') {
-      const numericId = Number(id);
-      if (Number.isSafeInteger(numericId)) {
-        store.sportsPlans = store.sportsPlans.filter((sp) => sp.id !== numericId);
-      }
-    } else {
-      store.closeouts = store.closeouts.filter((r) => !(r.id === id && r.gym_id === DEFAULT_GYM_ID));
-      store.transactions = store.transactions.filter(
-        (r) => !(r.id === id && r.gym_id === DEFAULT_GYM_ID)
-      );
-      delete store.paymentMeta[id];
+    if (
+      kind === 'closeout' ||
+      kind === 'transaction' ||
+      kind === 'payment' ||
+      kind === 'expense' ||
+      !kind
+    ) {
+      res.status(403).json({
+        ok: false,
+        error: 'Financial records cannot be hard-deleted. Use soft-void or demo purge.',
+      });
+      return;
     }
 
-    writeStore(store);
-    res.json({ ok: true, id, deleted: true });
+    const store = readStore();
+    if (kind === 'member') {
+      const numericId = Number(id);
+      if (!Number.isSafeInteger(numericId)) {
+        res.status(400).json({ ok: false, error: 'Invalid member id' });
+        return;
+      }
+      const existing = store.members.find((m) => m.id === numericId);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: 'Member not found' });
+        return;
+      }
+      if (existing.isDemo !== true) {
+        res.status(403).json({
+          ok: false,
+          error: 'Only demo/training members can be permanently deleted.',
+        });
+        return;
+      }
+      store.members = store.members.filter((m) => m.id !== numericId);
+      store.checkins = store.checkins.filter((c) => c.memberId !== numericId);
+      appendAudit(store, req, {
+        actorRole: role,
+        action: 'demo_purge',
+        entityType: 'member',
+        entityId: numericId,
+        isDemo: true,
+        summary: { memberCode: existing.memberCode },
+      });
+      writeStore(store);
+      res.json({ ok: true, id, deleted: true });
+      return;
+    }
+
+    if (kind === 'sport_plan') {
+      const numericId = Number(id);
+      if (!Number.isSafeInteger(numericId)) {
+        res.status(400).json({ ok: false, error: 'Invalid sport plan id' });
+        return;
+      }
+      store.sportsPlans = store.sportsPlans.filter((sp) => sp.id !== numericId);
+      appendAudit(store, req, {
+        actorRole: role,
+        action: 'void',
+        entityType: 'sport_plan',
+        entityId: numericId,
+        isDemo: false,
+        summary: { removedPlanId: numericId },
+      });
+      writeStore(store);
+      res.json({ ok: true, id, deleted: true });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Unsupported delete kind' });
   });
 
   if (process.env.NODE_ENV === 'production') {

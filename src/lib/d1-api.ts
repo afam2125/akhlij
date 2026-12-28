@@ -1,7 +1,9 @@
 import type {
+  AuditLogEntry,
   BackupPayload,
   CashCloseout,
   CheckIn,
+  DemoCounts,
   Expense,
   ExpenseCategory,
   Language,
@@ -10,6 +12,7 @@ import type {
   PaymentMethod,
   PlanDuration,
   SportPlan,
+  UserRole,
 } from '@/types/gym';
 import {
   DOUBLE_CHECKIN_COOLDOWN_MS,
@@ -201,6 +204,7 @@ export interface D1GymState {
   expenses: Expense[];
   cashCloseouts: CashCloseout[];
   openingFloatMAD: number;
+  demoCounts: DemoCounts;
   loadedAt: string;
 }
 
@@ -274,7 +278,7 @@ export async function fetchCurrentUser(keyOverride?: string): Promise<{
   };
 }
 
-/** Fetch live gym state directly from Cloudflare D1 (`GET /api/sync`). */
+/** Fetch live gym state from server (`GET /api/sync`). */
 export async function fetchAllFromD1(): Promise<D1GymState> {
   const data = await apiRequest<Record<string, unknown>>(SYNC_ENDPOINT, {
     method: 'GET',
@@ -303,6 +307,19 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
       const expected = asNum(item.expected_cash, opening + cashPay - exp);
       const real = asNum(item.actual_cash);
       const closedAt = asStr(item.updated_at ?? item.date, new Date().toISOString());
+      const isDemo = item.is_demo === 1 || item.is_demo === true || item.isDemo === true;
+      const demoBatch =
+        typeof item.demo_batch === 'string'
+          ? item.demo_batch
+          : typeof item.demoBatch === 'string'
+            ? item.demoBatch
+            : null;
+      const voidedAt = typeof item.voided_at === 'string' ? item.voided_at : null;
+      const voidedByRole: UserRole | null =
+        item.voided_by_role === 'owner' || item.voided_by_role === 'gerant'
+          ? item.voided_by_role
+          : null;
+      const voidReason = typeof item.void_reason === 'string' ? item.void_reason : null;
       return {
         id: numericIdFromCloudId(cloudId, 'closeout-', idx),
         cloudId,
@@ -315,6 +332,11 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         varianceMAD: asNum(item.variance, real - expected),
         note: asStr(item.notes) || undefined,
         closedAt,
+        isDemo,
+        demoBatch,
+        voidedAt,
+        voidedByRole,
+        voidReason,
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.closedAt.localeCompare(a.closedAt));
@@ -338,6 +360,19 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
     const occurredAt = asStr(item.occurred_at, new Date().toISOString());
     const localDay = isoToLocalDay(occurredAt);
     const amount = Math.abs(asNum(item.amount));
+    const isDemo = item.is_demo === 1 || item.is_demo === true || item.isDemo === true;
+    const demoBatch =
+      typeof item.demo_batch === 'string'
+        ? item.demo_batch
+        : typeof item.demoBatch === 'string'
+          ? item.demoBatch
+          : null;
+    const voidedAt = typeof item.voided_at === 'string' ? item.voided_at : null;
+    const voidedByRole: UserRole | null =
+      item.voided_by_role === 'owner' || item.voided_by_role === 'gerant'
+        ? item.voided_by_role
+        : null;
+    const voidReason = typeof item.void_reason === 'string' ? item.void_reason : null;
 
     if (type === 'expense') {
       const rawCat = asStr(item.category, 'other');
@@ -351,6 +386,11 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         amountMAD: amount,
         note: asStr(item.label) || undefined,
         spentAt: occurredAt,
+        isDemo,
+        demoBatch,
+        voidedAt,
+        voidedByRole,
+        voidReason,
       });
     } else {
       const meta = paymentMetaMap[cloudId];
@@ -375,12 +415,44 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         endDate: (meta && asStr(meta.endDate)) || localDay,
         paidAt: occurredAt,
         notes: (meta && asStr(meta.notes)) || asStr(item.label) || undefined,
+        isDemo,
+        demoBatch,
+        voidedAt,
+        voidedByRole,
+        voidReason,
       });
     }
   });
 
   payments.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
   expenses.sort((a, b) => b.spentAt.localeCompare(a.spentAt));
+
+  const rawDemoCounts =
+    data.demoCounts && typeof data.demoCounts === 'object'
+      ? (data.demoCounts as Record<string, unknown>)
+      : null;
+  const computedDemoCounts: DemoCounts = rawDemoCounts
+    ? {
+        members: asNum(rawDemoCounts.members),
+        payments: asNum(rawDemoCounts.payments),
+        expenses: asNum(rawDemoCounts.expenses),
+        checkins: asNum(rawDemoCounts.checkins),
+        closeouts: asNum(rawDemoCounts.closeouts),
+        total: asNum(rawDemoCounts.total),
+      }
+    : {
+        members: rawMembers.filter((m) => m.isDemo).length,
+        payments: payments.filter((p) => p.isDemo).length,
+        expenses: expenses.filter((e) => e.isDemo).length,
+        checkins: rawCheckins.filter((c) => c.isDemo).length,
+        closeouts: cashCloseouts.filter((c) => c.isDemo).length,
+        total:
+          rawMembers.filter((m) => m.isDemo).length +
+          payments.filter((p) => p.isDemo).length +
+          expenses.filter((e) => e.isDemo).length +
+          rawCheckins.filter((c) => c.isDemo).length +
+          cashCloseouts.filter((c) => c.isDemo).length,
+      };
 
   return {
     sportsPlans,
@@ -390,6 +462,7 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
     expenses,
     cashCloseouts,
     openingFloatMAD: Math.max(0, asNum(data.openingFloatMAD, 0)),
+    demoCounts: computedDemoCounts,
     loadedAt: new Date().toISOString(),
   };
 }
@@ -416,6 +489,8 @@ export async function saveCloseoutToD1(closeout: CashCloseout): Promise<CashClos
         actual_cash: Number(closeout.realCashMAD || 0),
         variance: Number(closeout.varianceMAD || 0),
         notes: closeout.note?.trim() || '',
+        is_demo: closeout.isDemo ? 1 : 0,
+        demo_batch: closeout.isDemo ? closeout.demoBatch || 'manual' : null,
       },
     }),
   });
@@ -447,6 +522,8 @@ export async function saveExpenseToD1(expense: Expense): Promise<Expense & { id:
         payment_method: 'cash',
         label: expense.note?.trim() || expense.category,
         occurred_at: toLocalOccurredAt(expense.spentAt, expense.date),
+        is_demo: expense.isDemo ? 1 : 0,
+        demo_batch: expense.isDemo ? expense.demoBatch || 'manual' : null,
       },
     }),
   });
@@ -488,6 +565,8 @@ export async function savePaymentToD1(
         payment_method: payment.paymentMethod || 'cash',
         label,
         occurred_at: toLocalOccurredAt(payment.paidAt),
+        is_demo: payment.isDemo ? 1 : 0,
+        demo_batch: payment.isDemo ? payment.demoBatch || 'manual' : null,
         meta: {
           memberId: payment.memberId,
           sportPlanId: payment.sportPlanId,
@@ -556,6 +635,7 @@ export async function saveCheckInWithGuardToD1(
   }
 
   const idNum = Date.now();
+  const isDemo = Boolean(member.isDemo);
   const record: CheckIn & { id: number } = {
     id: idNum,
     memberId: member.id,
@@ -565,6 +645,8 @@ export async function saveCheckInWithGuardToD1(
     ageGroup: member.ageGroup,
     checkedInAt: new Date().toISOString(),
     wasExpired,
+    isDemo,
+    demoBatch: isDemo ? member.demoBatch || 'manual' : null,
   };
 
   await apiRequest(SYNC_ENDPOINT, {
@@ -831,4 +913,74 @@ export async function saveCheckInRawToD1(checkIn: CheckIn): Promise<CheckIn & { 
   });
   return record;
 }
+
+/** Anti-fraud soft-void for payments, expenses, or closeouts (reason mandatory). */
+export async function voidRecordInD1(params: {
+  entityType: 'payment' | 'expense' | 'closeout' | 'transaction';
+  id: string;
+  reason: string;
+}): Promise<void> {
+  await apiRequest(SYNC_ENDPOINT, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      entityType: params.entityType,
+      id: params.id,
+      reason: params.reason.trim(),
+    }),
+  });
+}
+
+/** OWNER_KEY-only bulk purge of rows marked is_demo = 1. */
+export async function purgeDemoDataInD1(confirmCount: number): Promise<{ deleted: DemoCounts }> {
+  return apiRequest<{ ok: boolean; deleted: DemoCounts }>('/api/demo-purge', {
+    method: 'POST',
+    body: JSON.stringify({ confirmCount }),
+  });
+}
+
+export interface AuditLogFilters {
+  action?: string;
+  role?: 'all' | 'owner' | 'gerant';
+  isDemo?: 'all' | '0' | '1';
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+/** OWNER_KEY-only append-only audit log reader. */
+export async function fetchAuditLogsFromD1(filters: AuditLogFilters = {}): Promise<AuditLogEntry[]> {
+  const qs = new URLSearchParams();
+  if (filters.action && filters.action !== 'all') qs.set('action', filters.action);
+  if (filters.role && filters.role !== 'all') qs.set('role', filters.role);
+  if (filters.isDemo && filters.isDemo !== 'all') qs.set('is_demo', filters.isDemo);
+  if (filters.from) qs.set('from', filters.from);
+  if (filters.to) qs.set('to', filters.to);
+  if (filters.limit) qs.set('limit', String(filters.limit));
+  const query = qs.toString();
+  const data = await apiRequest<{ ok: boolean; logs: AuditLogEntry[] }>(
+    `/api/audit${query ? `?${query}` : ''}`,
+    { method: 'GET', cache: 'no-store' }
+  );
+  return Array.isArray(data.logs) ? data.logs : [];
+}
+
+/** Record an export event (JSON / Excel / CSV) in the append-only audit log. */
+export async function logExportEventInD1(
+  exportType: 'json_export' | 'excel_export' | 'csv_export',
+  summary: Record<string, unknown> = {}
+): Promise<void> {
+  try {
+    await apiRequest(SYNC_ENDPOINT, {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'export_log',
+        exportType,
+        summary,
+      }),
+    });
+  } catch {
+    // Do not block the user's download if logging fails transiently
+  }
+}
+
 

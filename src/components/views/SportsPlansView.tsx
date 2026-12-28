@@ -211,7 +211,7 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Cloudflare D1 Direct Database Status Card */}
+      {/* Server Sync Status Card (diagnostics hidden from gerant) */}
       <D1StatusCard
         loading={loading}
         error={loadError}
@@ -219,6 +219,7 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
         closeoutsCount={closeoutsCount}
         transactionsCount={transactionsCount}
         lang={lang}
+        showDiagnostics={readOnly}
         onRefresh={() => {
           void onDataChanged();
         }}

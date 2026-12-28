@@ -41,6 +41,8 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
   const [amountMAD, setAmountMAD] = useState<string>('');
   const [date, setDate] = useState<string>(todayISO());
   const [note, setNote] = useState<string>('');
+  const [isDemo, setIsDemo] = useState<boolean>(false);
+  const [demoTouched, setDemoTouched] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -49,6 +51,8 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
     setAmountMAD('');
     setDate(todayISO());
     setNote('');
+    setIsDemo(false);
+    setDemoTouched(false);
   }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -71,6 +75,8 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
         amountMAD: Math.round(numericAmount * 100) / 100,
         note: note.trim() || undefined,
         spentAt: new Date().toISOString(),
+        isDemo,
+        demoBatch: isDemo ? `manual-${todayISO()}` : null,
       };
       const saved = await saveExpenseToD1(payload);
       toast.success(t.cashDrawer.expenseSavedToast, {
@@ -179,10 +185,33 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
             id="expense-note"
             className="h-12"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setNote(next);
+              if (!demoTouched && next.trim().toUpperCase().startsWith('TEST-')) {
+                setIsDemo(true);
+              }
+            }}
             placeholder={t.cashDrawer.expenseNotePlaceholder}
           />
         </div>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isDemo}
+            onChange={(e) => {
+              setIsDemo(e.target.checked);
+              setDemoTouched(true);
+            }}
+            className="h-4 w-4 rounded accent-[var(--accent-amber)] shrink-0"
+          />
+          <span>
+            {lang === 'ar'
+              ? 'مصروف تدريبي / تجربة (TEST)'
+              : 'Dépense de test / formation (TEST)'}
+          </span>
+        </label>
       </form>
     </Drawer>
   );

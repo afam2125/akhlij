@@ -59,6 +59,7 @@ export const RenewModal: React.FC<RenewModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [startDate, setStartDate] = useState(todayISO());
   const [notes, setNotes] = useState('');
+  const [isDemo, setIsDemo] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const isCurrentlyActiveOrExpiring =
@@ -77,6 +78,7 @@ export const RenewModal: React.FC<RenewModalProps> = ({
     setPaymentMethod('cash');
     setStartDate(getSmartRenewalStartDate(member.latestPayment?.endDate));
     setNotes('');
+    setIsDemo(Boolean(member.isDemo));
   }, [open, member, availablePlans]);
 
   const selectedPlan = useMemo(
@@ -117,6 +119,8 @@ export const RenewModal: React.FC<RenewModalProps> = ({
         endDate,
         paidAt: new Date().toISOString(),
         notes: notes.trim() || undefined,
+        isDemo,
+        demoBatch: isDemo ? member.demoBatch || `manual-${todayISO()}` : null,
       };
       const savedPayment = await savePaymentToD1(payment, member, selectedPlan, lang);
       await saveMemberToD1({ ...member, sportPlanId: finalPlanId, status: 'active' });
@@ -303,6 +307,20 @@ export const RenewModal: React.FC<RenewModalProps> = ({
               placeholder={t.renewal.notesPlaceholder}
             />
           </div>
+
+          <label className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isDemo}
+              onChange={(e) => setIsDemo(e.target.checked)}
+              className="h-4 w-4 rounded accent-[var(--accent-amber)] shrink-0"
+            />
+            <span>
+              {lang === 'ar'
+                ? 'عملية تدريبية / تجربة (TEST)'
+                : 'Opération de test / formation (TEST)'}
+            </span>
+          </label>
         </form>
       </div>
     </Drawer>

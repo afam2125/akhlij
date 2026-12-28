@@ -37,6 +37,8 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
   const [realCashInput, setRealCashInput] = useState<string>('');
   const [carryForward, setCarryForward] = useState<boolean>(true);
   const [note, setNote] = useState<string>('');
+  const [isDemo, setIsDemo] = useState<boolean>(false);
+  const [demoTouched, setDemoTouched] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -46,6 +48,8 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
     setRealCashInput(String(Math.max(0, Math.round(expected))));
     setCarryForward(true);
     setNote('');
+    setIsDemo(false);
+    setDemoTouched(false);
   }, [open, openingFloatMAD, cashPaymentsTodayMAD, expensesTodayMAD]);
 
   const parsedFloat = Math.max(0, Number(floatInput) || 0);
@@ -121,6 +125,8 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
         varianceMAD: variance,
         note: note.trim() || undefined,
         closedAt: new Date().toISOString(),
+        isDemo,
+        demoBatch: isDemo ? `manual-${todayISO()}` : null,
       };
       const saved = await saveCloseoutToD1(payload);
       await saveOpeningFloatToD1(carryForward ? parsedRealCash : parsedFloat);
@@ -130,10 +136,19 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
       });
       await onClosed?.(saved);
       onOpenChange(false);
-    } catch {
-      toast.error(
-        lang === 'ar' ? 'حدث خطأ أثناء إغلاق الصندوق' : 'Erreur lors de la clôture'
-      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.toLowerCase().includes('closed period')) {
+        toast.error(
+          lang === 'ar'
+            ? 'تم إغلاق صندوق هذا اليوم مسبقاً ولا يمكن تعديله إلا من طرف المالك.'
+            : 'La caisse de cette journée est déjà clôturée et ne peut plus être modifiée.'
+        );
+      } else {
+        toast.error(
+          lang === 'ar' ? 'حدث خطأ أثناء إغلاق الصندوق' : 'Erreur lors de la clôture'
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -300,10 +315,33 @@ export const CashCloseoutDrawer: React.FC<CashCloseoutDrawerProps> = ({
             id="closeout-note"
             className="h-12"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setNote(next);
+              if (!demoTouched && next.trim().toUpperCase().startsWith('TEST-')) {
+                setIsDemo(true);
+              }
+            }}
             placeholder={t.cashDrawer.closeoutNotePlaceholder}
           />
         </div>
+
+        <label className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isDemo}
+            onChange={(e) => {
+              setIsDemo(e.target.checked);
+              setDemoTouched(true);
+            }}
+            className="h-4 w-4 rounded accent-[var(--accent-amber)] shrink-0"
+          />
+          <span>
+            {lang === 'ar'
+              ? 'إغلاق تدريبي / تجربة (TEST)'
+              : 'Clôture de test / formation (TEST)'}
+          </span>
+        </label>
       </form>
     </Drawer>
   );

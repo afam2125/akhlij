@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Ban,
   BarChart3,
   Calendar,
   CheckCircle2,
@@ -14,6 +15,7 @@ import {
   Receipt,
   Scale,
   Search,
+  Trash2,
   TrendingDown,
   TrendingUp,
   UserCheck,
@@ -35,6 +37,8 @@ import { toast } from 'sonner';
 import type {
   CashCloseout,
   CheckIn,
+  DataScopeFilter,
+  DemoCounts,
   Expense,
   Language,
   MemberWithSummary,
@@ -53,13 +57,15 @@ import {
   parseLocalDate,
   todayISO,
 } from '@/lib/business-logic';
-import { buildBackupPayloadFromState } from '@/lib/d1-api';
+import { buildBackupPayloadFromState, logExportEventInD1 } from '@/lib/d1-api';
 import { downloadCsv, downloadJson, cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
+import { VoidRecordDialog, type VoidTarget } from '@/components/modals/VoidRecordDialog';
+import { PurgeDemoDialog } from '@/components/modals/PurgeDemoDialog';
 
 type DatePreset =
   | 'today'
@@ -83,6 +89,9 @@ interface HistoryReportsViewProps {
   lang: Language;
   t: Translations;
   readOnly?: boolean;
+  isOwner?: boolean;
+  demoCounts?: DemoCounts;
+  onDataChanged?: () => Promise<void>;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
 }
 
@@ -135,46 +144,88 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
   lang,
   t,
   readOnly = false,
+  isOwner = false,
+  demoCounts,
+  onDataChanged,
   onPrintReceipt,
 }) => {
+  const isAr = lang === 'ar';
   const initialRange = getPresetRange('thisMonth');
   const [preset, setPreset] = useState<DatePreset>('thisMonth');
   const [startDate, setStartDate] = useState<string>(initialRange.start);
   const [endDate, setEndDate] = useState<string>(initialRange.end);
   const [activeTab, setActiveTab] = useState<ReportTab>('closeouts');
   const [checkinQuery, setCheckinQuery] = useState('');
+  const [dataScope, setDataScope] = useState<DataScopeFilter>('all');
+  const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+
+  const effectiveScope: DataScopeFilter = isOwner ? dataScope : 'all';
+  const matchesScope = (row: { isDemo?: boolean }) =>
+    effectiveScope === 'all'
+      ? true
+      : effectiveScope === 'demo'
+        ? Boolean(row.isDemo)
+        : !row.isDemo;
 
   // Keep valid chronological range
   const safeStart = startDate <= endDate ? startDate : endDate;
   const safeEnd = startDate <= endDate ? endDate : startDate;
 
-  // Filter live D1 data directly in memory for the selected period
+  // Filter live server data directly in memory for the selected period & scope
   const periodPayments = useMemo(
     () =>
       payments.filter((p) => {
+        if (!matchesScope(p)) return false;
         const localDay = isoToLocalDate(p.paidAt);
         return localDay >= safeStart && localDay <= safeEnd;
       }),
-    [payments, safeStart, safeEnd]
+    [payments, safeStart, safeEnd, effectiveScope]
   );
 
   const periodExpenses = useMemo(
-    () => expenses.filter((e) => e.date >= safeStart && e.date <= safeEnd),
-    [expenses, safeStart, safeEnd]
+    () =>
+      expenses.filter(
+        (e) => matchesScope(e) && e.date >= safeStart && e.date <= safeEnd
+      ),
+    [expenses, safeStart, safeEnd, effectiveScope]
   );
 
   const periodCloseouts = useMemo(
-    () => cashCloseouts.filter((c) => c.date >= safeStart && c.date <= safeEnd),
-    [cashCloseouts, safeStart, safeEnd]
+    () =>
+      cashCloseouts.filter(
+        (c) => matchesScope(c) && c.date >= safeStart && c.date <= safeEnd
+      ),
+    [cashCloseouts, safeStart, safeEnd, effectiveScope]
   );
 
   const periodCheckins = useMemo(
     () =>
       checkins.filter((c) => {
+        if (!matchesScope(c)) return false;
         const localDay = isoToLocalDate(c.checkedInAt);
         return localDay >= safeStart && localDay <= safeEnd;
       }),
-    [checkins, safeStart, safeEnd]
+    [checkins, safeStart, safeEnd, effectiveScope]
+  );
+
+  const scopedMembers = useMemo(
+    () => members.filter(matchesScope),
+    [members, effectiveScope]
+  );
+
+  // Active (non-voided) subsets for accurate financial KPIs & charts
+  const activePayments = useMemo(
+    () => periodPayments.filter((p) => !p.voidedAt),
+    [periodPayments]
+  );
+  const activeExpenses = useMemo(
+    () => periodExpenses.filter((e) => !e.voidedAt),
+    [periodExpenses]
+  );
+  const activeCloseouts = useMemo(
+    () => periodCloseouts.filter((c) => !c.voidedAt),
+    [periodCloseouts]
   );
 
   const memberMap = useMemo(() => {
@@ -191,26 +242,26 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     return map;
   }, [sportsPlans]);
 
-  // Pure computed totals directly from recorded DB amounts (never mutates records)
+  // Pure computed totals excluding voided operations
   const totalRevenue = useMemo(
-    () => periodPayments.reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
-    [periodPayments]
+    () => activePayments.reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
+    [activePayments]
   );
 
   const totalExpenses = useMemo(
-    () => periodExpenses.reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
-    [periodExpenses]
+    () => activeExpenses.reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
+    [activeExpenses]
   );
 
   const netCash = totalRevenue - totalExpenses;
 
   const cumulativeVariance = useMemo(
     () =>
-      periodCloseouts.reduce(
+      activeCloseouts.reduce(
         (sum, c) => sum + (Number(c.realCashMAD || 0) - Number(c.expectedCashMAD || 0)),
         0
       ),
-    [periodCloseouts]
+    [activeCloseouts]
   );
 
   const varianceState: 'balanced' | 'amber' | 'shortage' =
@@ -222,17 +273,17 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
 
   // Member health breakdown (Active vs. Expiring vs. Expired/None)
   const memberStats = useMemo(() => {
-    const active = members.filter((m) => m.computedStatus === 'active').length;
-    const expiring = members.filter((m) => m.computedStatus === 'expiring').length;
-    const expired = members.filter(
+    const active = scopedMembers.filter((m) => m.computedStatus === 'active').length;
+    const expiring = scopedMembers.filter((m) => m.computedStatus === 'expiring').length;
+    const expired = scopedMembers.filter(
       (m) => m.computedStatus === 'expired' || m.computedStatus === 'none'
     ).length;
-    const total = members.length;
+    const total = scopedMembers.length;
     const activePct = total > 0 ? Math.round((active / total) * 100) : 0;
     const expiringPct = total > 0 ? Math.round((expiring / total) * 100) : 0;
     const expiredPct = total > 0 ? Math.max(0, 100 - activePct - expiringPct) : 0;
     return { active, expiring, expired, total, activePct, expiringPct, expiredPct };
-  }, [members]);
+  }, [scopedMembers]);
 
   // Chart granularity: daily for <= 31 days, monthly for > 31 days
   const rangeSpanDays = Math.max(0, diffDaysFromDate(safeEnd, safeStart)) + 1;
@@ -245,11 +296,11 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       const revByDay = new Map<string, number>();
       const expByDay = new Map<string, number>();
 
-      for (const p of periodPayments) {
+      for (const p of activePayments) {
         const key = isoToLocalDate(p.paidAt);
         revByDay.set(key, (revByDay.get(key) ?? 0) + Number(p.amountMAD || 0));
       }
-      for (const e of periodExpenses) {
+      for (const e of activeExpenses) {
         expByDay.set(e.date, (expByDay.get(e.date) ?? 0) + Number(e.amountMAD || 0));
       }
 
@@ -278,11 +329,11 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     const revByMonth = new Map<string, number>();
     const expByMonth = new Map<string, number>();
 
-    for (const p of periodPayments) {
+    for (const p of activePayments) {
       const key = isoToLocalDate(p.paidAt).slice(0, 7);
       revByMonth.set(key, (revByMonth.get(key) ?? 0) + Number(p.amountMAD || 0));
     }
-    for (const e of periodExpenses) {
+    for (const e of activeExpenses) {
       const key = e.date.slice(0, 7);
       expByMonth.set(key, (expByMonth.get(key) ?? 0) + Number(e.amountMAD || 0));
     }
@@ -320,8 +371,8 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
     rangeSpanDays,
     safeStart,
     safeEnd,
-    periodPayments,
-    periodExpenses,
+    activePayments,
+    activeExpenses,
     lang,
   ]);
 
@@ -444,19 +495,28 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       totalExpenses,
       netCash,
       cumulativeVariance,
-      paymentsCount: periodPayments.length,
-      expensesCount: periodExpenses.length,
+      paymentsCount: activePayments.length,
+      expensesCount: activeExpenses.length,
       checkinsCount: periodCheckins.length,
-      closeouts: sortedCloseouts,
-      ledgerRows: unifiedLedger.map((r) => ({
-        timestamp: r.timestamp,
-        kind: r.kind,
-        description: r.description,
-        categoryLabel: r.categoryLabel,
-        detailLabel: r.sublabel,
-        amountMAD: Number(r.amountMAD || 0),
-        notes: r.kind === 'in' ? (r.payment.notes ?? '') : (r.expense.note ?? ''),
-      })),
+      closeouts: activeCloseouts.slice().sort((a, b) => b.closedAt.localeCompare(a.closedAt)),
+      ledgerRows: unifiedLedger
+        .filter((r) => (r.kind === 'in' ? !r.payment.voidedAt : !r.expense.voidedAt))
+        .map((r) => ({
+          timestamp: r.timestamp,
+          kind: r.kind,
+          description: r.description,
+          categoryLabel: r.categoryLabel,
+          detailLabel: r.sublabel,
+          amountMAD: Number(r.amountMAD || 0),
+          notes: r.kind === 'in' ? (r.payment.notes ?? '') : (r.expense.note ?? ''),
+        })),
+    });
+    void logExportEventInD1('excel_export', {
+      startDate: safeStart,
+      endDate: safeEnd,
+      scope: effectiveScope,
+      payments: activePayments.length,
+      expenses: activeExpenses.length,
     });
     toast.success(t.reports.excelExportedToast);
   };
@@ -503,7 +563,9 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         Number(c.expectedCashMAD || 0),
         Number(c.realCashMAD || 0),
         Number(c.realCashMAD || 0) - Number(c.expectedCashMAD || 0),
-        c.note ?? '',
+        c.voidedAt
+          ? `[${isAr ? 'ملغى' : 'ANNULÉ'}: ${c.voidReason || ''}] ${c.note ?? ''}`.trim()
+          : (c.note ?? ''),
       ]);
       downloadCsv(`akhlij-closeouts-${rangeTag}.csv`, headers, rows);
     } else if (tab === 'ledger') {
@@ -529,14 +591,21 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         t.reports.colAmount,
         t.reports.colNotes,
       ];
-      const rows = unifiedLedger.map((r) => [
-        formatDateTime(r.timestamp, lang),
-        r.kind === 'in' ? t.reports.typeIn : t.reports.typeOut,
-        r.description,
-        r.categoryLabel,
-        r.kind === 'in' ? Number(r.amountMAD || 0) : -Number(r.amountMAD || 0),
-        r.kind === 'in' ? (r.payment.notes ?? r.sublabel) : (r.expense.note ?? ''),
-      ]);
+      const rows = unifiedLedger.map((r) => {
+        const voidedAt = r.kind === 'in' ? r.payment.voidedAt : r.expense.voidedAt;
+        const voidReason = r.kind === 'in' ? r.payment.voidReason : r.expense.voidReason;
+        const baseNote = r.kind === 'in' ? (r.payment.notes ?? r.sublabel) : (r.expense.note ?? '');
+        return [
+          formatDateTime(r.timestamp, lang),
+          r.kind === 'in' ? t.reports.typeIn : t.reports.typeOut,
+          r.description,
+          r.categoryLabel,
+          r.kind === 'in' ? Number(r.amountMAD || 0) : -Number(r.amountMAD || 0),
+          voidedAt
+            ? `[${isAr ? 'ملغى' : 'ANNULÉ'}: ${voidReason || ''}] ${baseNote}`.trim()
+            : baseNote,
+        ];
+      });
       downloadCsv(`akhlij-ledger-${rangeTag}.csv`, headers, rows);
     } else {
       if (filteredCheckins.length === 0) {
@@ -580,6 +649,12 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       ]);
       downloadCsv(`akhlij-checkins-${rangeTag}.csv`, headers, rows);
     }
+    void logExportEventInD1('csv_export', {
+      tab,
+      startDate: safeStart,
+      endDate: safeEnd,
+      scope: effectiveScope,
+    });
     toast.success(t.reports.csvExportedToast);
   };
 
@@ -596,6 +671,12 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
       openingFloatMAD,
     });
     downloadJson(`salle-akhlij-backup-${todayISO()}.json`, payload);
+    void logExportEventInD1('json_export', {
+      members: members.length,
+      payments: payments.length,
+      expenses: expenses.length,
+      closeouts: cashCloseouts.length,
+    });
     toast.success(t.reports.jsonExportedToast);
   };
 
@@ -683,6 +764,55 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </div>
         </div>
 
+        {/* OWNER_KEY-only Data Scope Filter & Safe Demo Purge */}
+        {isOwner && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[var(--border-line)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-[var(--text-muted)]">
+                {isAr ? 'نطاق البيانات:' : 'Portée :'}
+              </span>
+              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
+                {([
+                  { key: 'all', label: isAr ? 'الكل' : 'Tout' },
+                  { key: 'real', label: isAr ? 'حقيقية فقط' : 'Réelles' },
+                  { key: 'demo', label: isAr ? 'تدريبية (TEST)' : 'Test / Démo' },
+                ] as Array<{ key: DataScopeFilter; label: string }>).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setDataScope(opt.key)}
+                    className={cn(
+                      'rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap',
+                      dataScope === opt.key
+                        ? opt.key === 'demo'
+                          ? 'bg-[var(--accent-amber)] text-black'
+                          : 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPurgeOpen(true)}
+              className="h-9 rounded-xl border-[var(--accent-amber-border)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>
+                {isAr
+                  ? `مسح بيانات التجربة (${demoCounts?.total ?? 0})`
+                  : `Purger test (${demoCounts?.total ?? 0})`}
+              </span>
+            </Button>
+          </div>
+        )}
+
 
 
         {/* Custom Range Date Inputs */}
@@ -748,7 +878,10 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
           </div>
           <p className="font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
-            {t.reports.kpiRevenueCount.replace('{n}', String(periodPayments.length))}
+            {t.reports.kpiRevenueCount.replace('{n}', String(activePayments.length))}
+            {periodPayments.length > activePayments.length
+              ? ` · ${periodPayments.length - activePayments.length} ${isAr ? 'ملغى' : 'annulé'}`
+              : ''}
           </p>
         </Card>
 
@@ -768,7 +901,10 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
           </div>
           <p className="font-num tabular-nums text-xs text-[var(--text-muted)] font-semibold">
-            {t.reports.kpiExpensesCount.replace('{n}', String(periodExpenses.length))}
+            {t.reports.kpiExpensesCount.replace('{n}', String(activeExpenses.length))}
+            {periodExpenses.length > activeExpenses.length
+              ? ` · ${periodExpenses.length - activeExpenses.length} ${isAr ? 'ملغى' : 'annulé'}`
+              : ''}
           </p>
         </Card>
 
@@ -846,7 +982,10 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
             <span className="text-xs font-bold text-[var(--text-muted)]">{currencyLabel}</span>
           </div>
           <p className="font-num tabular-nums text-xs font-semibold text-[var(--text-muted)]">
-            {t.reports.kpiCloseoutsCount.replace('{n}', String(periodCloseouts.length))}
+            {t.reports.kpiCloseoutsCount.replace('{n}', String(activeCloseouts.length))}
+            {periodCloseouts.length > activeCloseouts.length
+              ? ` · ${periodCloseouts.length - activeCloseouts.length} ${isAr ? 'ملغى' : 'annulé'}`
+              : ''}
           </p>
         </Card>
       </motion.div>
@@ -1083,20 +1222,26 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                       <th className="py-3.5 px-4 text-end font-bold">{t.reports.colReal}</th>
                       <th className="py-3.5 px-4 text-center font-bold">{t.reports.colVariance}</th>
                       <th className="py-3.5 px-4 text-start font-bold">{t.reports.colNotes}</th>
+                      {isOwner && (
+                        <th className="py-3.5 px-4 text-end font-bold">{t.common.actions}</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-line)]">
                     {sortedCloseouts.map((c) => {
+                      const isVoided = Boolean(c.voidedAt);
                       const variance =
                         Number(c.realCashMAD || 0) - Number(c.expectedCashMAD || 0);
-                      const pillClass =
-                        variance === 0
+                      const pillClass = isVoided
+                        ? 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-line)]'
+                        : variance === 0
                           ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
                           : variance < -20
                             ? 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose-border)]'
                             : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] border-[var(--accent-amber-border)]';
-                      const dotClass =
-                        variance === 0
+                      const dotClass = isVoided
+                        ? 'bg-[var(--text-muted)]'
+                        : variance === 0
                           ? 'bg-[var(--accent-volt)]'
                           : variance < -20
                             ? 'bg-[var(--accent-rose)]'
@@ -1104,25 +1249,43 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                       return (
                         <tr
                           key={c.id ?? c.closedAt}
-                          className="hover:bg-[var(--bg-surface-hover)]/75 transition-colors"
+                          className={cn(
+                            'hover:bg-[var(--bg-surface-hover)]/75 transition-colors',
+                            isVoided && 'opacity-60'
+                          )}
                         >
                           <td className="py-3.5 px-4 font-num tabular-nums text-sm font-bold text-[var(--text-primary)] whitespace-nowrap">
-                            {formatDateTime(c.closedAt, lang)}
+                            <div className="flex items-center gap-1.5">
+                              <span className={cn(isVoided && 'line-through')}>
+                                {formatDateTime(c.closedAt, lang)}
+                              </span>
+                              {c.isDemo && (
+                                <span className="rounded bg-[var(--accent-amber-soft)] border border-[var(--accent-amber-border)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {isVoided && (
+                                <span className="rounded bg-[var(--accent-rose-soft)] border border-[var(--accent-rose-border)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {isAr ? 'ملغى' : 'Annulé'}
+                                </span>
+                              )}
+                            </div>
                           </td>
-                          <td className="py-3.5 px-4 font-num tabular-nums text-sm text-[var(--text-secondary)] text-end whitespace-nowrap">
+                          <td className={cn('py-3.5 px-4 font-num tabular-nums text-sm text-[var(--text-secondary)] text-end whitespace-nowrap', isVoided && 'line-through')}>
                             {formatMAD(c.openingFloatMAD)}
                           </td>
-                          <td className="py-3.5 px-4 font-num tabular-nums text-sm font-bold text-[var(--text-secondary)] text-end whitespace-nowrap">
+                          <td className={cn('py-3.5 px-4 font-num tabular-nums text-sm font-bold text-[var(--text-secondary)] text-end whitespace-nowrap', isVoided && 'line-through')}>
                             {formatMAD(c.expectedCashMAD)}
                           </td>
-                          <td className="py-3.5 px-4 font-num tabular-nums text-sm font-extrabold text-[var(--text-primary)] text-end whitespace-nowrap">
+                          <td className={cn('py-3.5 px-4 font-num tabular-nums text-sm font-extrabold text-[var(--text-primary)] text-end whitespace-nowrap', isVoided && 'line-through')}>
                             {formatMAD(c.realCashMAD)}
                           </td>
                           <td className="py-3.5 px-4 text-center whitespace-nowrap">
                             <span
                               className={cn(
                                 'inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-num tabular-nums text-xs font-extrabold',
-                                pillClass
+                                pillClass,
+                                isVoided && 'line-through'
                               )}
                             >
                               <span
@@ -1135,9 +1298,38 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                               </span>
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-sm text-[var(--text-muted)] max-w-[240px] truncate">
-                            {c.note || '—'}
+                          <td className="py-3.5 px-4 text-sm text-[var(--text-muted)] max-w-[260px]">
+                            <p className="truncate">{c.note || '—'}</p>
+                            {isVoided && c.voidReason && (
+                              <p className="text-[11px] font-semibold text-[var(--accent-rose)] truncate">
+                                {c.voidReason} ({c.voidedByRole || 'owner'})
+                              </p>
+                            )}
                           </td>
+                          {isOwner && (
+                            <td className="py-3.5 px-4 text-end whitespace-nowrap">
+                              {!isVoided ? (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-2.5 text-xs font-bold rounded-lg border-[var(--accent-rose-border)] text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                  onClick={() =>
+                                    setVoidTarget({
+                                      entityType: 'closeout',
+                                      id: c.cloudId || `closeout-${c.id}`,
+                                      label: `${c.date} — ${formatMAD(c.realCashMAD)}`,
+                                    })
+                                  }
+                                >
+                                  <Ban className="h-3.5 w-3.5" />
+                                  <span>{isAr ? 'إلغاء' : 'Annuler'}</span>
+                                </Button>
+                              ) : (
+                                <span className="text-xs text-[var(--text-muted)]">—</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -1172,76 +1364,134 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-line)]">
-                    {unifiedLedger.map((row) => (
-                      <tr key={row.id} className="hover:bg-[var(--bg-surface-hover)]/75 transition-colors">
-                        <td className="py-3.5 px-4 font-num tabular-nums text-xs text-[var(--text-muted)] whitespace-nowrap">
-                          {formatDateTime(row.timestamp, lang)}
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold',
-                              row.kind === 'in'
-                                ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
-                                : 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose-border)]'
-                            )}
-                          >
-                            {row.kind === 'in' ? (
-                              <ArrowDownLeft className="h-3.5 w-3.5" />
-                            ) : (
-                              <ArrowUpRight className="h-3.5 w-3.5" />
-                            )}
-                            <span>{row.kind === 'in' ? t.reports.typeIn : t.reports.typeOut}</span>
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <p className="text-[15px] font-extrabold text-[var(--text-primary)] truncate max-w-[230px]">
-                            {row.description}
-                          </p>
-                          <p className="text-xs text-[var(--text-muted)] font-num tabular-nums">
-                            {row.sublabel}
-                          </p>
-                        </td>
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          {row.kind === 'in' ? (
-                            <SportBadge
-                              label={row.categoryLabel}
-                              colorBadge={row.colorBadge ?? 'emerald'}
-                            />
-                          ) : (
-                            <span className="inline-flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-secondary)]">
-                              {row.categoryLabel}
-                            </span>
-                          )}
-                        </td>
-                        <td
+                    {unifiedLedger.map((row) => {
+                      const isDemo = row.kind === 'in' ? Boolean(row.payment.isDemo) : Boolean(row.expense.isDemo);
+                      const voidedAt = row.kind === 'in' ? row.payment.voidedAt : row.expense.voidedAt;
+                      const voidReason = row.kind === 'in' ? row.payment.voidReason : row.expense.voidReason;
+                      const voidedByRole = row.kind === 'in' ? row.payment.voidedByRole : row.expense.voidedByRole;
+                      const isVoided = Boolean(voidedAt);
+                      return (
+                        <tr
+                          key={row.id}
                           className={cn(
-                            'py-3.5 px-4 font-num tabular-nums text-base font-extrabold text-end whitespace-nowrap',
-                            row.kind === 'in'
-                              ? 'text-[var(--accent-volt)]'
-                              : 'text-[var(--accent-rose)]'
+                            'hover:bg-[var(--bg-surface-hover)]/75 transition-colors',
+                            isVoided && 'opacity-60'
                           )}
                         >
-                          {row.kind === 'in' ? '+' : '−'}
-                          {formatMAD(row.amountMAD)}
-                        </td>
-                        <td className="py-3.5 px-4 text-end whitespace-nowrap">
-                          {row.kind === 'in' && row.member ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-9 px-3 text-xs font-bold rounded-xl"
-                              onClick={() => onPrintReceipt(row.payment, row.member!)}
+                          <td className="py-3.5 px-4 font-num tabular-nums text-xs text-[var(--text-muted)] whitespace-nowrap">
+                            {formatDateTime(row.timestamp, lang)}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold',
+                                isVoided
+                                  ? 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-line)]'
+                                  : row.kind === 'in'
+                                    ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
+                                    : 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose-border)]'
+                              )}
                             >
-                              <Receipt className="h-3.5 w-3.5" />
-                              <span>{t.payments.receiptBtn}</span>
-                            </Button>
-                          ) : (
-                            <span className="text-sm text-[var(--text-muted)]">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                              {row.kind === 'in' ? (
+                                <ArrowDownLeft className="h-3.5 w-3.5" />
+                              ) : (
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              )}
+                              <span>{row.kind === 'in' ? t.reports.typeIn : t.reports.typeOut}</span>
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className={cn('text-[15px] font-extrabold text-[var(--text-primary)] truncate max-w-[230px]', isVoided && 'line-through')}>
+                                {row.description}
+                              </p>
+                              {isDemo && (
+                                <span className="rounded bg-[var(--accent-amber-soft)] border border-[var(--accent-amber-border)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {isVoided && (
+                                <span className="rounded bg-[var(--accent-rose-soft)] border border-[var(--accent-rose-border)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {isAr ? 'ملغى' : 'Annulé'}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[var(--text-muted)] font-num tabular-nums">
+                              {row.sublabel}
+                            </p>
+                            {isVoided && voidReason && (
+                              <p className="text-[11px] font-semibold text-[var(--accent-rose)]">
+                                {voidReason} ({voidedByRole || 'owner'})
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {row.kind === 'in' ? (
+                              <SportBadge
+                                label={row.categoryLabel}
+                                colorBadge={row.colorBadge ?? 'emerald'}
+                              />
+                            ) : (
+                              <span className="inline-flex items-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-xs font-bold text-[var(--text-secondary)]">
+                                {row.categoryLabel}
+                              </span>
+                            )}
+                          </td>
+                          <td
+                            className={cn(
+                              'py-3.5 px-4 font-num tabular-nums text-base font-extrabold text-end whitespace-nowrap',
+                              isVoided
+                                ? 'text-[var(--text-muted)] line-through'
+                                : row.kind === 'in'
+                                  ? 'text-[var(--accent-volt)]'
+                                  : 'text-[var(--accent-rose)]'
+                            )}
+                          >
+                            {row.kind === 'in' ? '+' : '−'}
+                            {formatMAD(row.amountMAD)}
+                          </td>
+                          <td className="py-3.5 px-4 text-end whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {row.kind === 'in' && row.member && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 px-3 text-xs font-bold rounded-xl"
+                                  onClick={() => onPrintReceipt(row.payment, row.member!)}
+                                >
+                                  <Receipt className="h-3.5 w-3.5" />
+                                  <span>{t.payments.receiptBtn}</span>
+                                </Button>
+                              )}
+                              {isOwner && !isVoided && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 px-2.5 text-xs font-bold rounded-xl border-[var(--accent-rose-border)] text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                  onClick={() =>
+                                    setVoidTarget({
+                                      entityType: row.kind === 'in' ? 'payment' : 'expense',
+                                      id:
+                                        row.kind === 'in'
+                                          ? row.payment.cloudId || `payment-${row.payment.id}`
+                                          : row.expense.cloudId || `expense-${row.expense.id}`,
+                                      label: `${row.description} — ${formatMAD(row.amountMAD)}`,
+                                    })
+                                  }
+                                >
+                                  <Ban className="h-3.5 w-3.5" />
+                                  <span>{isAr ? 'إلغاء' : 'Annuler'}</span>
+                                </Button>
+                              )}
+                              {!(row.kind === 'in' && row.member) && !(isOwner && !isVoided) && (
+                                <span className="text-sm text-[var(--text-muted)]">—</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1304,7 +1554,14 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                             {c.memberCode}
                           </td>
                           <td className="py-3.5 px-4 text-[15px] font-extrabold text-[var(--text-primary)] whitespace-nowrap">
-                            {c.fullName}
+                            <div className="flex items-center gap-1.5">
+                              <span>{c.fullName}</span>
+                              {c.isDemo && (
+                                <span className="rounded bg-[var(--accent-amber-soft)] border border-[var(--accent-amber-border)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 text-sm text-[var(--text-secondary)] whitespace-nowrap">
                             {c.sportName}
@@ -1345,6 +1602,27 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </Card>
         )}
       </div>
+
+      <VoidRecordDialog
+        target={voidTarget}
+        lang={lang}
+        onOpenChange={(open) => !open && setVoidTarget(null)}
+        onVoided={async () => {
+          if (onDataChanged) await onDataChanged();
+        }}
+      />
+
+      {isOwner && demoCounts && (
+        <PurgeDemoDialog
+          open={purgeOpen}
+          onOpenChange={setPurgeOpen}
+          demoCounts={demoCounts}
+          lang={lang}
+          onPurged={async () => {
+            if (onDataChanged) await onDataChanged();
+          }}
+        />
+      )}
     </div>
   );
 };

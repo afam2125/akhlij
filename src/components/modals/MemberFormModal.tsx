@@ -78,6 +78,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [startDate, setStartDate] = useState(todayISO());
 
+  const [isDemo, setIsDemo] = useState(false);
+  const [demoTouched, setDemoTouched] = useState(false);
   const [duplicateMatch, setDuplicateMatch] = useState<Member | null>(null);
   const [allowDuplicate, setAllowDuplicate] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -106,6 +108,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setCinOrGuardianNote(editingMember.cinOrGuardianNote ?? '');
       setPhotoBase64(editingMember.photoBase64);
       setIncludePlan(false);
+      setIsDemo(Boolean(editingMember.isDemo));
+      setDemoTouched(true);
     } else {
       const nextCode = generateNextMemberCode(allMembers.map((m) => m.memberCode));
       const defaultPlan =
@@ -123,6 +127,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setPriceOverridden(false);
       setPaymentMethod('cash');
       setStartDate(todayISO());
+      setIsDemo(false);
+      setDemoTouched(false);
     }
     setDuplicateMatch(null);
     setAllowDuplicate(false);
@@ -212,6 +218,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           sportPlanId: finalPlanId,
           cinOrGuardianNote: cinOrGuardianNote.trim() || undefined,
           photoBase64,
+          isDemo,
+          demoBatch: isDemo ? editingMember.demoBatch || `manual-${todayISO()}` : null,
         });
         toast.success(t.members.updatedToast);
         await onSaved?.(updated);
@@ -219,6 +227,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       } else {
         const finalCode =
           memberCode.trim() || generateNextMemberCode(allMembers.map((m) => m.memberCode));
+        const batchLabel = isDemo ? `manual-${todayISO()}` : null;
         const savedMember = await saveMemberToD1({
           memberCode: finalCode,
           fullName: trimmedName,
@@ -229,6 +238,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           photoBase64,
           status: includePlan ? 'active' : 'none',
           createdAt: new Date().toISOString(),
+          isDemo,
+          demoBatch: batchLabel,
         });
         let createdPayment: (Payment & { id: number }) | undefined;
 
@@ -242,6 +253,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             startDate,
             endDate,
             paidAt: new Date().toISOString(),
+            isDemo,
+            demoBatch: batchLabel,
           };
           createdPayment = await savePaymentToD1(paymentPayload, savedMember, selectedPlan, lang);
         }
@@ -342,7 +355,13 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             <Input
               id="member-fullname"
               value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setFullName(next);
+                if (!demoTouched && next.trim().toUpperCase().startsWith('TEST-')) {
+                  setIsDemo(true);
+                }
+              }}
               placeholder={lang === 'ar' ? 'مثال: محمد الإدريسي' : 'Ex: Mohamed El Idrissi'}
               required
             />
@@ -441,6 +460,28 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             }
           />
         </div>
+
+        <label className="flex items-start gap-3 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-3 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isDemo}
+            onChange={(e) => {
+              setIsDemo(e.target.checked);
+              setDemoTouched(true);
+            }}
+            className="mt-0.5 h-4.5 w-4.5 rounded accent-[var(--accent-amber)] shrink-0"
+          />
+          <span className="space-y-0.5">
+            <span className="block font-bold text-[var(--text-primary)]">
+              {lang === 'ar' ? 'بيانات تدريبية / تجربة (TEST)' : 'Donnée de test / formation (TEST)'}
+            </span>
+            <span className="block text-xs text-[var(--text-muted)]">
+              {lang === 'ar'
+                ? 'يمكن للمالك تصفيتها ومسحها بأمان لاحقاً دون المساس بالبيانات الحقيقية. يتفعّل تلقائياً إذا بدأ الاسم بـ TEST-'
+                : 'Peut être filtrée et purgée par le propriétaire sans toucher aux vraies données. Auto-coché si le nom commence par TEST-'}
+            </span>
+          </span>
+        </label>
 
         {!isEditing && (
           <div className="pt-4 border-t border-[var(--border-line)] space-y-3.5">

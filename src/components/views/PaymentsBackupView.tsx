@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
   Calculator,
   Database,
   Download,
@@ -17,6 +18,7 @@ import type {
   BackupPayload,
   CashCloseout,
   CheckIn,
+  DemoCounts,
   Expense,
   Language,
   MemberWithSummary,
@@ -34,8 +36,7 @@ import {
 } from '@/lib/business-logic';
 import {
   buildBackupPayloadFromState,
-  deleteCloseoutFromD1,
-  deleteExpenseFromD1,
+  logExportEventInD1,
   saveCheckInRawToD1,
   saveCloseoutToD1,
   saveExpenseToD1,
@@ -61,6 +62,8 @@ import {
 } from '@/components/ui/dialog';
 import { AgeBadge, SportBadge } from '@/components/shared/StatusText';
 import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
+import { VoidRecordDialog, type VoidTarget } from '@/components/modals/VoidRecordDialog';
+import { PurgeDemoDialog } from '@/components/modals/PurgeDemoDialog';
 
 interface PaymentsBackupViewProps {
   members: MemberWithSummary[];
@@ -73,6 +76,8 @@ interface PaymentsBackupViewProps {
   lang: Language;
   t: Translations;
   readOnly?: boolean;
+  isOwner?: boolean;
+  demoCounts?: DemoCounts;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
   onOpenRenewForMember: (member: MemberWithSummary) => void;
   onOpenExpenseDrawer: () => void;
@@ -94,6 +99,8 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   lang,
   t,
   readOnly = false,
+  isOwner = false,
+  demoCounts = { members: 0, payments: 0, expenses: 0, checkins: 0, closeouts: 0, total: 0 },
   onPrintReceipt,
   onOpenRenewForMember,
   onOpenExpenseDrawer,
@@ -123,6 +130,8 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   } | null>(null);
 
   const [restoring, setRestoring] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null);
+  const [purgeOpen, setPurgeOpen] = useState(false);
 
   const memberMap = useMemo(() => {
     const map = new Map<number, MemberWithSummary>();
@@ -175,37 +184,45 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
   );
 
   const totalShownMAD = useMemo(
-    () => filteredPayments.reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
+    () =>
+      filteredPayments
+        .filter((p) => !p.voidedAt)
+        .reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
     [filteredPayments]
   );
 
   const totalExpensesMAD = useMemo(
-    () => sortedExpenses.reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
+    () =>
+      sortedExpenses
+        .filter((e) => !e.voidedAt)
+        .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [sortedExpenses]
   );
 
-  const handleDeleteExpense = async (expense: Expense) => {
-    const target = expense.cloudId ?? expense.id;
-    if (target === undefined) return;
-    try {
-      await deleteExpenseFromD1(target);
-      await onDataChanged();
-      toast.success(t.cashDrawer.expenseDeletedToast);
-    } catch {
-      toast.error(lang === 'ar' ? 'تعذر حذف المصروف' : 'Erreur de suppression');
-    }
+  const handleOpenVoidPayment = (p: Payment, label: string) => {
+    const id = p.cloudId || (p.id !== undefined ? `payment-${p.id}` : '');
+    if (!id) return;
+    setVoidTarget({ entityType: 'payment', id, label });
   };
 
-  const handleDeleteCloseout = async (closeout: CashCloseout) => {
-    const target = closeout.cloudId ?? closeout.id;
-    if (target === undefined) return;
-    try {
-      await deleteCloseoutFromD1(target);
-      await onDataChanged();
-      toast.success(lang === 'ar' ? 'تم حذف إغلاق الصندوق' : 'Clôture supprimée');
-    } catch {
-      toast.error(lang === 'ar' ? 'تعذر حذف الإغلاق' : 'Erreur de suppression');
-    }
+  const handleOpenVoidExpense = (expense: Expense) => {
+    const id = expense.cloudId || (expense.id !== undefined ? `expense-${expense.id}` : '');
+    if (!id) return;
+    setVoidTarget({
+      entityType: 'expense',
+      id,
+      label: `${t.expenseCategories[expense.category]} · ${formatMAD(expense.amountMAD)}${expense.note ? ` — ${expense.note}` : ''}`,
+    });
+  };
+
+  const handleOpenVoidCloseout = (closeout: CashCloseout) => {
+    const id = closeout.cloudId || (closeout.id !== undefined ? `closeout-${closeout.id}` : '');
+    if (!id) return;
+    setVoidTarget({
+      entityType: 'closeout',
+      id,
+      label: `${formatDateTime(closeout.closedAt, lang)} · ${formatMAD(closeout.realCashMAD)}`,
+    });
   };
 
   const handleExportJson = () => {
@@ -219,6 +236,12 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
       openingFloatMAD,
     });
     downloadJson(`salle-akhlij-backup-${todayISO()}.json`, payload);
+    void logExportEventInD1('json_export', {
+      members: members.length,
+      payments: payments.length,
+      expenses: expenses.length,
+      closeouts: cashCloseouts.length,
+    });
     toast.success(t.payments.jsonExportedToast);
   };
 
@@ -320,6 +343,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
       m.createdAt.slice(0, 10),
     ]);
     downloadCsv(`akhlij-members-${todayISO()}.csv`, headers, rows);
+    void logExportEventInD1('csv_export', { scope: 'members', count: rows.length });
     toast.success(t.payments.csvExportedToast);
   };
 
@@ -360,6 +384,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
         ];
       });
     downloadCsv(`akhlij-payments-${todayISO()}.csv`, headers, rows);
+    void logExportEventInD1('csv_export', { scope: 'payments', count: rows.length });
     toast.success(t.payments.csvExportedToast);
   };
 
@@ -373,6 +398,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
       e.spentAt,
     ]);
     downloadCsv(`akhlij-expenses-${todayISO()}.csv`, headers, rows);
+    void logExportEventInD1('csv_export', { scope: 'expenses', count: rows.length });
     toast.success(t.payments.csvExportedToast);
   };
 
@@ -413,7 +439,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             className="h-10 rounded-xl px-3.5 font-extrabold border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan)] hover:text-[#041016]"
           >
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
-            <span>{lang === 'ar' ? 'تحديث من D1' : 'Actualiser (D1)'}</span>
+            <span>{lang === 'ar' ? 'تحديث' : 'Actualiser'}</span>
           </Button>
         </div>
 
@@ -522,21 +548,49 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                       const member = memberMap.get(p.memberId);
                       const sp = planMap.get(p.sportPlanId);
                       const receiptNo = `AKH-R${String(p.id ?? 0).padStart(4, '0')}`;
+                      const isVoided = Boolean(p.voidedAt);
+                      const payLabel = `${receiptNo} — ${member?.fullName ?? (p.notes?.trim() || '—')} (${formatMAD(p.amountMAD)})`;
                       return (
-                        <tr key={p.id} className="hover:bg-[var(--bg-surface-hover)]/75 transition-colors">
+                        <tr
+                          key={p.id}
+                          className={cn(
+                            'hover:bg-[var(--bg-surface-hover)]/75 transition-colors',
+                            isVoided && 'opacity-60'
+                          )}
+                        >
                           <td className="py-3.5 px-4 font-num tabular-nums text-xs font-bold text-[var(--text-secondary)] whitespace-nowrap">
                             {receiptNo}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                              <p className="text-[15px] font-extrabold text-[var(--text-primary)]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p
+                                className={cn(
+                                  'text-[15px] font-extrabold text-[var(--text-primary)]',
+                                  isVoided && 'line-through'
+                                )}
+                              >
                                 {member?.fullName ?? (p.notes?.trim() || '—')}
                               </p>
+                              {p.isDemo && (
+                                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {isVoided && (
+                                <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {lang === 'ar' ? 'ملغى' : 'Annulé'}
+                                </span>
+                              )}
                               {member && <AgeBadge ageGroup={member.ageGroup} t={t} />}
                             </div>
                             {member && (
                               <p className="font-num tabular-nums text-xs text-[var(--text-muted)]">
                                 {member.memberCode}
+                              </p>
+                            )}
+                            {isVoided && p.voidReason && (
+                              <p className="text-[11px] text-[var(--accent-rose)] mt-0.5">
+                                {p.voidReason} {p.voidedByRole ? `(${p.voidedByRole})` : ''}
                               </p>
                             )}
                           </td>
@@ -561,21 +615,42 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                           <td className="py-3.5 px-4 font-num tabular-nums text-xs text-[var(--text-muted)] whitespace-nowrap">
                             {formatDateTime(p.paidAt, lang)}
                           </td>
-                          <td className="py-3.5 px-4 font-num tabular-nums text-base font-extrabold text-[var(--accent-volt)] text-end whitespace-nowrap">
+                          <td
+                            className={cn(
+                              'py-3.5 px-4 font-num tabular-nums text-base font-extrabold text-end whitespace-nowrap',
+                              isVoided
+                                ? 'line-through text-[var(--text-muted)]'
+                                : 'text-[var(--accent-volt)]'
+                            )}
+                          >
                             {formatMAD(p.amountMAD)}
                           </td>
                           <td className="py-3.5 px-4 text-end whitespace-nowrap">
-                            {member && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-9 px-3 text-xs font-bold rounded-xl"
-                                onClick={() => onPrintReceipt(p, member)}
-                              >
-                                <Receipt className="h-3.5 w-3.5" />
-                                <span>{t.payments.receiptBtn}</span>
-                              </Button>
-                            )}
+                            <div className="inline-flex items-center gap-1.5">
+                              {member && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 px-3 text-xs font-bold rounded-xl"
+                                  onClick={() => onPrintReceipt(p, member)}
+                                >
+                                  <Receipt className="h-3.5 w-3.5" />
+                                  <span>{t.payments.receiptBtn}</span>
+                                </Button>
+                              )}
+                              {!isVoided && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-9 w-9 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                  onClick={() => handleOpenVoidPayment(p, payLabel)}
+                                  title={lang === 'ar' ? 'إلغاء العملية' : 'Annuler'}
+                                  aria-label={lang === 'ar' ? 'إلغاء العملية' : 'Annuler'}
+                                >
+                                  <Ban className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -632,44 +707,76 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                   </div>
                 ) : (
                   <div className="divide-y divide-[var(--border-line)]">
-                    {sortedExpenses.map((exp) => (
-                      <div
-                        key={exp.id ?? exp.spentAt}
-                        className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-[var(--bg-surface-hover)]/70 transition-colors"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[15px] font-extrabold text-[var(--text-primary)]">
-                              {t.expenseCategories[exp.category]}
-                            </span>
-                            <span className="font-num tabular-nums text-xs text-[var(--text-muted)]">
-                              {formatDisplayDate(exp.date, lang)}
-                            </span>
+                    {sortedExpenses.map((exp) => {
+                      const isVoided = Boolean(exp.voidedAt);
+                      return (
+                        <div
+                          key={exp.id ?? exp.spentAt}
+                          className={cn(
+                            'flex items-center justify-between gap-3 px-5 py-4 hover:bg-[var(--bg-surface-hover)]/70 transition-colors',
+                            isVoided && 'opacity-60'
+                          )}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={cn(
+                                  'text-[15px] font-extrabold text-[var(--text-primary)]',
+                                  isVoided && 'line-through'
+                                )}
+                              >
+                                {t.expenseCategories[exp.category]}
+                              </span>
+                              {exp.isDemo && (
+                                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {isVoided && (
+                                <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {lang === 'ar' ? 'ملغى' : 'Annulé'}
+                                </span>
+                              )}
+                              <span className="font-num tabular-nums text-xs text-[var(--text-muted)]">
+                                {formatDisplayDate(exp.date, lang)}
+                              </span>
+                            </div>
+                            {exp.note && (
+                              <p className="text-sm text-[var(--text-muted)] truncate">{exp.note}</p>
+                            )}
+                            {isVoided && exp.voidReason && (
+                              <p className="text-[11px] text-[var(--accent-rose)]">
+                                {exp.voidReason} {exp.voidedByRole ? `(${exp.voidedByRole})` : ''}
+                              </p>
+                            )}
                           </div>
-                          {exp.note && (
-                            <p className="text-sm text-[var(--text-muted)] truncate">{exp.note}</p>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-num tabular-nums text-base font-extrabold text-[var(--accent-rose)]">
-                            −{formatMAD(exp.amountMAD)}
-                          </span>
-                          {!readOnly && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-9 w-9 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
-                              onClick={() => {
-                                void handleDeleteExpense(exp);
-                              }}
-                              aria-label={t.common.delete}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={cn(
+                                'font-num tabular-nums text-base font-extrabold',
+                                isVoided
+                                  ? 'line-through text-[var(--text-muted)]'
+                                  : 'text-[var(--accent-rose)]'
+                              )}
                             >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
+                              −{formatMAD(exp.amountMAD)}
+                            </span>
+                            {!isVoided && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-9 w-9 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                onClick={() => handleOpenVoidExpense(exp)}
+                                title={lang === 'ar' ? 'إلغاء المصروف' : 'Annuler'}
+                                aria-label={lang === 'ar' ? 'إلغاء المصروف' : 'Annuler'}
+                              >
+                                <Ban className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </CardContent>
@@ -688,39 +795,61 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                 ) : (
                   <div className="divide-y divide-[var(--border-line)]">
                     {sortedCloseouts.map((c) => {
-                      const varClass =
-                        c.varianceMAD === 0
+                      const isVoided = Boolean(c.voidedAt);
+                      const varClass = isVoided
+                        ? 'bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-[var(--border-line)]'
+                        : c.varianceMAD === 0
                           ? 'bg-[var(--accent-volt-soft)] text-[var(--accent-volt)] border-[var(--accent-volt-border)]'
                           : c.varianceMAD < -20
                             ? 'bg-[var(--accent-rose-soft)] text-[var(--accent-rose)] border-[var(--accent-rose-border)]'
                             : 'bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] border-[var(--accent-amber-border)]';
                       return (
-                        <div key={c.id ?? c.closedAt} className="px-5 py-4 space-y-2">
+                        <div
+                          key={c.id ?? c.closedAt}
+                          className={cn('px-5 py-4 space-y-2', isVoided && 'opacity-60')}
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-num tabular-nums text-sm font-bold text-[var(--text-primary)]">
-                              {formatDateTime(c.closedAt, lang)}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  'font-num tabular-nums text-sm font-bold text-[var(--text-primary)]',
+                                  isVoided && 'line-through'
+                                )}
+                              >
+                                {formatDateTime(c.closedAt, lang)}
+                              </span>
+                              {c.isDemo && (
+                                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {isVoided && (
+                                <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {lang === 'ar' ? 'ملغى' : 'Annulé'}
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-1.5">
                               <span
                                 className={cn(
                                   'font-num tabular-nums rounded-full border px-3 py-0.5 text-xs font-extrabold',
-                                  varClass
+                                  varClass,
+                                  isVoided && 'line-through'
                                 )}
                               >
                                 {c.varianceMAD > 0 ? '+' : ''}
                                 {formatMAD(c.varianceMAD)}
                               </span>
-                              {!readOnly && (
+                              {isOwner && !isVoided && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
-                                  onClick={() => {
-                                    void handleDeleteCloseout(c);
-                                  }}
-                                  aria-label={t.common.delete}
+                                  onClick={() => handleOpenVoidCloseout(c)}
+                                  title={lang === 'ar' ? 'إلغاء الإغلاق' : 'Annuler la clôture'}
+                                  aria-label={lang === 'ar' ? 'إلغاء الإغلاق' : 'Annuler la clôture'}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Ban className="h-3.5 w-3.5" />
                                 </Button>
                               )}
                             </div>
@@ -742,6 +871,11 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                           {c.note && (
                             <p className="text-xs text-[var(--text-muted)] italic">{c.note}</p>
                           )}
+                          {isVoided && c.voidReason && (
+                            <p className="text-[11px] text-[var(--accent-rose)]">
+                              {c.voidReason} {c.voidedByRole ? `(${c.voidedByRole})` : ''}
+                            </p>
+                          )}
                         </div>
                       );
                     })}
@@ -761,6 +895,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             closeoutsCount={cashCloseouts.length}
             transactionsCount={payments.length + expenses.length}
             lang={lang}
+            showDiagnostics={isOwner}
             onRefresh={() => {
               void onDataChanged();
             }}
@@ -834,6 +969,40 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
             </CardContent>
           </Card>
 
+          {isOwner && (
+            <Card className="border-[var(--accent-amber-border)]">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-[var(--accent-amber)]">
+                  <Trash2 className="h-5 w-5" />
+                  <span>
+                    {lang === 'ar'
+                      ? 'البيانات التدريبية (للمالك فقط)'
+                      : 'Données de test / formation (Propriétaire)'}
+                  </span>
+                </CardTitle>
+                <CardDescription>
+                  {lang === 'ar'
+                    ? `يوجد حالياً ${demoCounts.total} سجل تجريبي. يمكنك مسحها بأمان دون المساس بالبيانات الحقيقية.`
+                    : `${demoCounts.total} enregistrement(s) de test détecté(s). Purge sécurisée sans toucher aux vraies données.`}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  variant="destructive"
+                  size="lg"
+                  disabled={demoCounts.total === 0}
+                  onClick={() => setPurgeOpen(true)}
+                >
+                  <Trash2 className="h-4.5 w-4.5" />
+                  <span>
+                    {lang === 'ar'
+                      ? `مسح بيانات التجربة (${demoCounts.total})`
+                      : `Purger les données de test (${demoCounts.total})`}
+                  </span>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
 
@@ -909,6 +1078,23 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <VoidRecordDialog
+        target={voidTarget}
+        lang={lang}
+        onOpenChange={(open) => !open && setVoidTarget(null)}
+        onVoided={onDataChanged}
+      />
+
+      {isOwner && (
+        <PurgeDemoDialog
+          open={purgeOpen}
+          onOpenChange={setPurgeOpen}
+          demoCounts={demoCounts}
+          lang={lang}
+          onPurged={onDataChanged}
+        />
+      )}
     </div>
   );
 };

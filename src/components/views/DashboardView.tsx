@@ -113,7 +113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const paidMembershipsTodayMAD = useMemo(
     () =>
       payments
-        .filter((p) => isToday(p.paidAt))
+        .filter((p) => !p.voidedAt && isToday(p.paidAt))
         .reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
     [payments]
   );
@@ -121,7 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const cashPaymentsTodayMAD = useMemo(
     () =>
       payments
-        .filter((p) => p.paymentMethod === 'cash' && isToday(p.paidAt))
+        .filter((p) => !p.voidedAt && p.paymentMethod === 'cash' && isToday(p.paidAt))
         .reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
     [payments]
   );
@@ -129,7 +129,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const expensesTodayMAD = useMemo(
     () =>
       expenses
-        .filter((e) => e.date === todayDate)
+        .filter((e) => !e.voidedAt && e.date === todayDate)
         .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [expenses, todayDate]
   );
@@ -194,6 +194,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     const totals = new Map<number, number>();
     for (const p of payments) {
+      if (p.voidedAt) continue;
       totals.set(p.sportPlanId, (totals.get(p.sportPlanId) ?? 0) + Number(p.amountMAD || 0));
     }
     return Array.from(totals.entries())
@@ -557,6 +558,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <p className="text-[17px] font-extrabold text-[var(--text-primary)] truncate">
                               {member.fullName}
                             </p>
+                            {member.isDemo && (
+                              <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                TEST
+                              </span>
+                            )}
                             <StatusText status={member.computedStatus} t={t} pill />
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">

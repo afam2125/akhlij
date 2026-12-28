@@ -26,6 +26,7 @@ export type AppView =
   | 'checkin'
   | 'payments'
   | 'reports'
+  | 'audit'
   | 'settings';
 
 export type MemberFilterPreset = 'all' | 'active' | 'expiring' | 'expired' | 'attention';
@@ -115,6 +116,39 @@ export interface SportPlan {
   isActive: boolean;
 }
 
+export type DataScopeFilter = 'all' | 'real' | 'demo';
+
+export type AuditLogAction =
+  | 'create'
+  | 'update'
+  | 'void'
+  | 'demo_purge'
+  | 'closeout'
+  | 'json_export'
+  | 'excel_export'
+  | 'csv_export';
+
+export interface AuditLogEntry {
+  id: number;
+  createdAt: string;
+  actorRole: UserRole;
+  action: AuditLogAction | string;
+  entityType: string;
+  entityId: string | null;
+  isDemo: boolean;
+  summaryJson: string | null;
+  ipOrUa: string | null;
+}
+
+export interface DemoCounts {
+  members: number;
+  payments: number;
+  expenses: number;
+  checkins: number;
+  closeouts: number;
+  total: number;
+}
+
 export interface Member {
   id?: number;
   memberCode: string; // e.g., AKH-001
@@ -126,6 +160,8 @@ export interface Member {
   cinOrGuardianNote?: string; // CIN for adults / Guardian name & phone for kids
   status: MemberStatus; // synced snapshot; UI always computes live status from latest payment
   createdAt: string; // ISO string
+  isDemo?: boolean;
+  demoBatch?: string | null;
 }
 
 export interface Payment {
@@ -140,6 +176,11 @@ export interface Payment {
   endDate: string; // YYYY-MM-DD (local)
   paidAt: string; // ISO string
   notes?: string;
+  isDemo?: boolean;
+  demoBatch?: string | null;
+  voidedAt?: string | null;
+  voidedByRole?: UserRole | null;
+  voidReason?: string | null;
 }
 
 export interface CheckIn {
@@ -151,6 +192,8 @@ export interface CheckIn {
   ageGroup: AgeGroup;
   checkedInAt: string; // ISO string
   wasExpired: boolean;
+  isDemo?: boolean;
+  demoBatch?: string | null;
 }
 
 export interface Expense {
@@ -161,6 +204,11 @@ export interface Expense {
   amountMAD: number;
   note?: string;
   spentAt: string; // ISO string
+  isDemo?: boolean;
+  demoBatch?: string | null;
+  voidedAt?: string | null;
+  voidedByRole?: UserRole | null;
+  voidReason?: string | null;
 }
 
 export interface CashCloseout {
@@ -175,6 +223,11 @@ export interface CashCloseout {
   varianceMAD: number;
   note?: string;
   closedAt: string; // ISO string
+  isDemo?: boolean;
+  demoBatch?: string | null;
+  voidedAt?: string | null;
+  voidedByRole?: UserRole | null;
+  voidReason?: string | null;
 }
 
 export interface SettingEntry {

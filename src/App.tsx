@@ -16,6 +16,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   UserCheck,
@@ -27,6 +28,7 @@ import type {
   AppView,
   CashCloseout,
   CheckIn,
+  DemoCounts,
   Expense,
   Language,
   Member,
@@ -77,6 +79,7 @@ import { MembersView } from '@/components/views/MembersView';
 import { QuickCheckInView } from '@/components/views/QuickCheckInView';
 import { PaymentsBackupView } from '@/components/views/PaymentsBackupView';
 import { HistoryReportsView } from '@/components/views/HistoryReportsView';
+import { AuditLogView } from '@/components/views/AuditLogView';
 import { SportsPlansView } from '@/components/views/SportsPlansView';
 import { MemberFormModal } from '@/components/modals/MemberFormModal';
 import { RenewModal } from '@/components/modals/RenewModal';
@@ -104,6 +107,14 @@ export default function App() {
   const [rawExpenses, setRawExpenses] = useState<Expense[]>([]);
   const [rawCashCloseouts, setRawCashCloseouts] = useState<CashCloseout[]>([]);
   const [openingFloatMAD, setOpeningFloatMAD] = useState<number>(0);
+  const [demoCounts, setDemoCounts] = useState<DemoCounts>({
+    members: 0,
+    payments: 0,
+    expenses: 0,
+    checkins: 0,
+    closeouts: 0,
+    total: 0,
+  });
 
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -154,6 +165,7 @@ export default function App() {
       setRawExpenses(state.expenses);
       setRawCashCloseouts(state.cashCloseouts);
       setOpeningFloatMAD(state.openingFloatMAD);
+      setDemoCounts(state.demoCounts);
       setLastLoadedAt(state.loadedAt);
       setLoadError(null);
     } catch (err) {
@@ -163,8 +175,8 @@ export default function App() {
         setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صالح' : 'Clé d’accès invalide');
         setLoadError(null);
       } else {
-        const message = err instanceof Error ? err.message : 'Erreur Cloudflare D1';
-        console.error('[d1-api] failed to fetch live data:', message);
+        const message = err instanceof Error ? err.message : 'Erreur de connexion';
+        console.error('[sync] failed to fetch live data:', message);
         setLoadError(message);
       }
     } finally {
@@ -195,7 +207,7 @@ export default function App() {
           setAuthenticated(false);
           setInitialLoaded(true);
         } else {
-          const message = err instanceof Error ? err.message : 'Erreur Cloudflare D1';
+          const message = err instanceof Error ? err.message : 'Erreur de connexion';
           setAuthenticated(true);
           setLoadError(message);
           setInitialLoaded(true);
@@ -297,14 +309,14 @@ export default function App() {
   const cashPaymentsTodayMAD = useMemo(
     () =>
       rawPayments
-        .filter((p) => p.paymentMethod === 'cash' && isToday(p.paidAt))
+        .filter((p) => !p.voidedAt && p.paymentMethod === 'cash' && isToday(p.paidAt))
         .reduce((sum, p) => sum + Number(p.amountMAD || 0), 0),
     [rawPayments]
   );
   const expensesTodayMAD = useMemo(
     () =>
       rawExpenses
-        .filter((e) => e.date === todayDate)
+        .filter((e) => !e.voidedAt && e.date === todayDate)
         .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0),
     [rawExpenses, todayDate]
   );
@@ -349,11 +361,12 @@ export default function App() {
     { id: 'checkin', label: t.nav.checkin, shortLabel: lang === 'ar' ? 'الحضور' : 'Pointage', Icon: QrCode },
     { id: 'payments', label: t.nav.payments, shortLabel: lang === 'ar' ? 'الصندوق' : 'Caisse', Icon: Wallet },
     { id: 'reports', label: t.nav.reports, shortLabel: lang === 'ar' ? 'التقارير' : 'Rapports', Icon: BarChart3 },
+    { id: 'audit', label: t.nav.audit, shortLabel: lang === 'ar' ? 'التدقيق' : 'Audit', Icon: ShieldCheck },
     { id: 'settings', label: t.nav.settings, shortLabel: lang === 'ar' ? 'الأثمنة' : 'Tarifs', Icon: SlidersHorizontal },
   ];
   const navItems = isOwner
     ? allNavItems.filter((item) => item.id !== 'checkin')
-    : allNavItems;
+    : allNavItems.filter((item) => item.id !== 'audit');
 
   // Mobile sticky frosted-glass bottom tab bar (1-thumb views)
   const bottomNavItems = navItems.filter((item) => item.id !== 'settings');
@@ -364,6 +377,13 @@ export default function App() {
     checkin: { title: t.checkin.title, subtitle: t.checkin.subtitle },
     payments: { title: t.payments.title, subtitle: t.payments.subtitle },
     reports: { title: t.reports.title, subtitle: t.reports.subtitle },
+    audit: {
+      title: lang === 'ar' ? 'سجل التدقيق' : 'Journal d’audit',
+      subtitle:
+        lang === 'ar'
+          ? 'تتبع غير قابل للتعديل لجميع العمليات والتغييرات'
+          : 'Traçabilité en lecture seule de toutes les opérations',
+    },
     settings: { title: t.settings.title, subtitle: t.settings.subtitle },
   };
 
@@ -913,8 +933,8 @@ export default function App() {
                 <AlertTriangle className="h-4.5 w-4.5 shrink-0" />
                 <span className="truncate">
                   {lang === 'ar'
-                    ? `تعذر الاتصال بـ Cloudflare D1: ${loadError}`
-                    : `Erreur de connexion Cloudflare D1 : ${loadError}`}
+                    ? `تعذر الاتصال بالخادم: ${loadError}`
+                    : `Erreur de connexion au serveur : ${loadError}`}
                 </span>
               </div>
               <Button
@@ -1012,6 +1032,8 @@ export default function App() {
               lang={lang}
               t={t}
               readOnly={isOwner}
+              isOwner={isOwner}
+              demoCounts={demoCounts}
               onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
               onOpenRenewForMember={(m) => {
                 if (!isOwner) setRenewMember(m);
@@ -1041,8 +1063,15 @@ export default function App() {
               lang={lang}
               t={t}
               readOnly={isOwner}
+              isOwner={isOwner}
+              demoCounts={demoCounts}
+              onDataChanged={refreshFromD1}
               onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
             />
+          )}
+
+          {activeView === 'audit' && isOwner && (
+            <AuditLogView lang={lang} />
           )}
 
           {activeView === 'settings' && (
@@ -1200,6 +1229,7 @@ export default function App() {
         lang={lang}
         t={t}
         readOnly={isOwner}
+        isOwner={isOwner}
         onEdit={(m) => {
           if (isOwner) return;
           setEditingMember(m);

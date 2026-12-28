@@ -23,7 +23,7 @@ import {
   formatMAD,
   getSportDisplayName,
 } from '@/lib/business-logic';
-import { deleteMemberFromD1, deletePaymentFromD1 } from '@/lib/d1-api';
+import { deleteMemberFromD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -46,6 +46,7 @@ interface MemberDetailModalProps {
   lang: Language;
   t: Translations;
   readOnly?: boolean;
+  isOwner?: boolean;
   onEdit: (member: MemberWithSummary) => void;
   onRenew: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
@@ -63,6 +64,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   lang,
   t,
   readOnly = false,
+  isOwner = false,
   onEdit,
   onRenew,
   onPrintCard,
@@ -103,16 +105,19 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 
   const handleDelete = async () => {
     try {
-      await Promise.all(
-        memberPayments.map((p) => deletePaymentFromD1(p.cloudId ?? p.id!))
-      );
       await deleteMemberFromD1(member.id);
       toast.success(t.members.deletedToast);
       setConfirmDelete(false);
       onOpenChange(false);
       await onDeleted?.();
-    } catch {
-      toast.error(lang === 'ar' ? 'تعذر حذف المنخرط' : 'Impossible de supprimer');
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : lang === 'ar'
+            ? 'تعذر حذف المنخرط'
+            : 'Impossible de supprimer'
+      );
     }
   };
 
@@ -147,6 +152,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <h3 className="text-xl font-extrabold text-[var(--text-primary)] truncate">
                   {member.fullName}
                 </h3>
+                {member.isDemo && (
+                  <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                    TEST
+                  </span>
+                )}
                 <AgeBadge ageGroup={member.ageGroup} t={t} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -243,10 +253,23 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 <tbody className="divide-y divide-[var(--border-line)]">
                   {memberPayments.map((p) => {
                     const sp = planMap.get(p.sportPlanId);
+                    const isVoided = Boolean(p.voidedAt);
                     return (
-                      <tr key={p.id} className="hover:bg-[var(--bg-surface-hover)]/70 transition-colors">
+                      <tr
+                        key={p.id}
+                        className={`hover:bg-[var(--bg-surface-hover)]/70 transition-colors ${
+                          isVoided ? 'opacity-60' : ''
+                        }`}
+                      >
                         <td className="py-3 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
-                          {getSportDisplayName(sp, lang)}
+                          <span className={isVoided ? 'line-through' : ''}>
+                            {getSportDisplayName(sp, lang)}
+                          </span>
+                          {isVoided && (
+                            <span className="ms-1.5 rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                              {lang === 'ar' ? 'ملغى' : 'Annulé'}
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-[var(--text-secondary)] whitespace-nowrap">
                           {t.plans[p.planDuration]}
@@ -254,7 +277,13 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                         <td className="py-3 px-3 font-num tabular-nums text-[var(--text-secondary)] whitespace-nowrap">
                           {formatDisplayDate(p.startDate, lang)} → {formatDisplayDate(p.endDate, lang)}
                         </td>
-                        <td className="py-3 px-3 font-num tabular-nums font-extrabold text-[var(--accent-volt)] text-end whitespace-nowrap">
+                        <td
+                          className={`py-3 px-3 font-num tabular-nums font-extrabold text-end whitespace-nowrap ${
+                            isVoided
+                              ? 'line-through text-[var(--text-muted)]'
+                              : 'text-[var(--accent-volt)]'
+                          }`}
+                        >
                           {formatMAD(p.amountMAD)}
                         </td>
                         <td className="py-3 px-3 text-end whitespace-nowrap">
@@ -311,9 +340,9 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           )}
         </div>
 
-        {/* Delete Guard */}
+        {/* Delete Guard — only OWNER_KEY can hard-delete demo members */}
         <div className="pt-3 border-t border-[var(--border-line)]">
-          {readOnly ? (
+          {!(isOwner && member.isDemo) ? (
             <div className="flex items-center justify-end">
               <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
                 {t.common.close}

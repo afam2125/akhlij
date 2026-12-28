@@ -247,6 +247,7 @@ export function buildMemberSummaries(
 
   const paymentsByMember = new Map<number, Payment[]>();
   for (const p of payments) {
+    if (p.voidedAt) continue;
     const arr = paymentsByMember.get(p.memberId) ?? [];
     arr.push(p);
     paymentsByMember.set(p.memberId, arr);

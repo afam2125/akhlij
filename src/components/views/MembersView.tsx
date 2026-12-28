@@ -294,6 +294,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
                               <p className="text-[16px] font-extrabold text-[var(--text-primary)] truncate">
                                 {member.fullName}
                               </p>
+                              {member.isDemo && (
+                                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
                               <AgeBadge ageGroup={member.ageGroup} t={t} />
                             </div>
                             <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">

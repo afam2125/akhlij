@@ -21,17 +21,18 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
   lang,
   onRefresh,
 }) => {
+  const isAr = lang === 'ar';
   const statusLabel = loading
-    ? lang === 'ar'
+    ? isAr
       ? 'جاري...'
       : 'Chargement...'
     : error
-      ? lang === 'ar'
-        ? 'خطأ D1'
-        : 'Erreur D1'
-      : lang === 'ar'
-        ? 'D1 مباشر'
-        : 'D1 Direct';
+      ? isAr
+        ? 'غير متصل'
+        : 'Hors ligne'
+      : isAr
+        ? 'متصل بالخادم'
+        : 'Connecté';
 
   const toneClass = loading
     ? 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
@@ -44,10 +45,10 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
   const tooltip = error
     ? error
     : lastLoadedAt
-      ? `${lang === 'ar' ? 'آخر تحديث' : 'Actualisé'} : ${formatDateTime(lastLoadedAt, lang)}`
-      : lang === 'ar'
-        ? 'تحديث من قاعدة البيانات'
-        : 'Actualiser depuis Cloudflare D1';
+      ? `${isAr ? 'آخر تحديث' : 'Actualisé'} : ${formatDateTime(lastLoadedAt, lang)}`
+      : isAr
+        ? 'البيانات محفوظة ومزامَنة تلقائياً مع حساب القاعة.'
+        : 'Les données sont enregistrées et synchronisées automatiquement.';
 
   return (
     <button
@@ -55,7 +56,7 @@ export const CloudSyncBadge: React.FC<CloudSyncBadgeProps> = ({
       onClick={onRefresh}
       disabled={loading}
       title={tooltip}
-      aria-label={lang === 'ar' ? 'تحديث البيانات' : 'Actualiser les données'}
+      aria-label={isAr ? 'تحديث البيانات' : 'Actualiser les données'}
       className={cn(
         'inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-extrabold whitespace-nowrap transition-opacity cursor-pointer shrink-0 hover:opacity-85 disabled:opacity-60 disabled:cursor-not-allowed',
         toneClass
@@ -74,6 +75,7 @@ interface D1StatusCardProps {
   closeoutsCount: number;
   transactionsCount: number;
   lang: Language;
+  showDiagnostics?: boolean;
   onRefresh: () => void;
 }
 
@@ -84,6 +86,7 @@ export const D1StatusCard: React.FC<D1StatusCardProps> = ({
   closeoutsCount,
   transactionsCount,
   lang,
+  showDiagnostics = false,
   onRefresh,
 }) => {
   const isAr = lang === 'ar';
@@ -95,12 +98,12 @@ export const D1StatusCard: React.FC<D1StatusCardProps> = ({
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2 text-lg">
               <Cloud className="h-5 w-5 text-[var(--accent-cyan)]" />
-              <span>{isAr ? 'قاعدة البيانات المباشرة (Cloudflare D1)' : 'Base de données directe (Cloudflare D1)'}</span>
+              <span>{isAr ? 'متصل بالخادم' : 'Connecté'}</span>
             </CardTitle>
             <CardDescription>
               {isAr
-                ? 'جميع العمليات تُقرأ وتُحفظ مباشرة في الخادم (akhlij-db) بدون تخزين محلي.'
-                : 'Toutes les opérations sont lues et enregistrées directement dans akhlij-db sans base locale.'}
+                ? 'البيانات محفوظة ومزامَنة تلقائياً مع حساب القاعة.'
+                : 'Les données sont enregistrées et synchronisées automatiquement.'}
             </CardDescription>
           </div>
           <span
@@ -122,42 +125,44 @@ export const D1StatusCard: React.FC<D1StatusCardProps> = ({
               {loading
                 ? isAr ? 'جاري التحديث...' : 'Chargement...'
                 : error
-                  ? isAr ? 'خطأ في الاتصال' : 'Erreur connexion'
-                  : isAr ? 'متصل مباشر' : 'En ligne'}
+                  ? isAr ? 'تعذر الاتصال' : 'Indisponible'
+                  : isAr ? 'متصل بالخادم' : 'Connecté'}
             </span>
           </span>
         </div>
       </CardHeader>
 
       <CardContent className="p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-          <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
-            <p className="text-xs font-bold text-[var(--text-muted)]">
-              {isAr ? 'معرّف القاعة' : 'Gym ID'}
-            </p>
-            <p className="font-mono font-extrabold text-[var(--text-primary)] mt-1" dir="ltr">
-              akhlij
-            </p>
-          </div>
+        {showDiagnostics && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+            <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
+              <p className="text-xs font-bold text-[var(--text-muted)]">
+                {isAr ? 'حساب القاعة' : 'Compte salle'}
+              </p>
+              <p className="font-mono font-extrabold text-[var(--text-primary)] mt-1" dir="ltr">
+                akhlij
+              </p>
+            </div>
 
-          <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
-            <p className="text-xs font-bold text-[var(--text-muted)]">
-              {isAr ? 'آخر تحديث' : 'Dernière actualisation'}
-            </p>
-            <p className="font-num tabular-nums text-xs font-bold text-[var(--accent-volt)] mt-1">
-              {lastLoadedAt ? formatDateTime(lastLoadedAt, lang) : '—'}
-            </p>
-          </div>
+            <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
+              <p className="text-xs font-bold text-[var(--text-muted)]">
+                {isAr ? 'آخر تحديث' : 'Dernière actualisation'}
+              </p>
+              <p className="font-num tabular-nums text-xs font-bold text-[var(--accent-volt)] mt-1">
+                {lastLoadedAt ? formatDateTime(lastLoadedAt, lang) : '—'}
+              </p>
+            </div>
 
-          <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
-            <p className="text-xs font-bold text-[var(--text-muted)]">
-              {isAr ? 'السجلات المباشرة' : 'Données D1'}
-            </p>
-            <p className="font-num tabular-nums text-sm font-extrabold text-[var(--text-primary)] mt-1">
-              {closeoutsCount} {isAr ? 'إغلاق' : 'clôtures'} · {transactionsCount} {isAr ? 'عملية' : 'opérations'}
-            </p>
+            <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/70 p-3.5">
+              <p className="text-xs font-bold text-[var(--text-muted)]">
+                {isAr ? 'ملخص السجلات' : 'Résumé des données'}
+              </p>
+              <p className="font-num tabular-nums text-sm font-extrabold text-[var(--text-primary)] mt-1">
+                {closeoutsCount} {isAr ? 'إغلاق' : 'clôtures'} · {transactionsCount} {isAr ? 'عملية' : 'opérations'}
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {error && (
           <p className="rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs font-bold text-[var(--accent-rose)]">

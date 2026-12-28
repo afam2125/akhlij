@@ -17,6 +17,7 @@ export interface Translations {
     checkin: string;
     payments: string;
     reports: string;
+    audit: string;
     settings: string;
   };
   common: {
@@ -506,6 +507,7 @@ export const translations: Record<Language, Translations> = {
       checkin: 'تسجيل الحضور',
       payments: 'المداخيل والصندوق',
       reports: 'السجل والتقارير',
+      audit: 'سجل التدقيق',
       settings: 'الرياضات والأثمنة',
     },
     common: {
@@ -751,7 +753,7 @@ export const translations: Record<Language, Translations> = {
       emptyLedger: 'لا توجد أداءات مطابقة حالياً.',
       receiptBtn: 'وصل',
       backupTitle: 'النسخ الاحتياطي واستعادة البيانات',
-      backupSubtitle: 'البيانات محفوظة على هذا الحاسوب فقط. احتفظ بنسخة JSON أسبوعياً على فلاشة USB أو هاتفك.',
+      backupSubtitle: 'البيانات محفوظة ومزامَنة تلقائياً مع حساب القاعة. يمكنك تحميل نسخة JSON احتياطية متى شئت.',
       exportJsonBtn: 'تحميل نسخة JSON كاملة',
       importJsonBtn: 'استعادة نسخة JSON',
       exportMembersCsvBtn: 'تصدير المنخرطين (CSV)',
@@ -984,8 +986,8 @@ export const translations: Record<Language, Translations> = {
       pendingCountHint: '{n} سجل بانتظار الرفع',
       neverSynced: 'لم تتم المزامنة بعد',
       lastSyncedAt: 'آخر مزامنة: {time}',
-      cardTitle: 'قاعدة البيانات المباشرة (Cloudflare D1)',
-      cardSubtitle: 'تُقرأ جميع المداخيل والمصاريف وإغلاقات الصندوق وتُحفظ مباشرة في Cloudflare D1 (akhlij-db) بدون تخزين محلي.',
+      cardTitle: 'متصل بالخادم',
+      cardSubtitle: 'البيانات محفوظة ومزامَنة تلقائياً مع حساب القاعة.',
       gymIdLabel: 'معرّف القاعة',
       recordsSummary: '{c} إغلاق · {t} عملية مالية',
       sourceLocal: 'محلي',
@@ -1017,6 +1019,7 @@ export const translations: Record<Language, Translations> = {
       checkin: 'Pointage rapide',
       payments: 'Caisse & Sauvegarde',
       reports: 'Historique & Rapports',
+      audit: 'Journal d’audit',
       settings: 'Sports & Tarifs',
     },
     common: {
@@ -1188,7 +1191,7 @@ export const translations: Record<Language, Translations> = {
       totalVisits: 'Séances pointées',
       joinedAt: 'Inscrit le',
       deleteConfirmTitle: 'Supprimer définitivement ?',
-      deleteConfirmBody: 'La fiche, les paiements et les pointages associés seront supprimés de ce PC.',
+      deleteConfirmBody: 'Seuls les adhérents de test peuvent être supprimés définitivement par le propriétaire.',
       savedToast: 'Adhérent ajouté avec succès',
       updatedToast: 'Fiche mise à jour',
       deletedToast: 'Adhérent supprimé',
@@ -1262,7 +1265,7 @@ export const translations: Record<Language, Translations> = {
       emptyLedger: 'Aucun paiement trouvé.',
       receiptBtn: 'Reçu',
       backupTitle: 'Sauvegarde & Restauration',
-      backupSubtitle: 'Données 100% locales sur ce PC. Exportez un fichier JSON chaque semaine par sécurité.',
+      backupSubtitle: 'Les données sont enregistrées et synchronisées automatiquement. Exportez une sauvegarde JSON quand vous le souhaitez.',
       exportJsonBtn: 'Exporter sauvegarde JSON',
       importJsonBtn: 'Importer JSON',
       exportMembersCsvBtn: 'Export Adhérents (CSV)',
@@ -1488,15 +1491,15 @@ export const translations: Record<Language, Translations> = {
       syncNowBtn: 'Sync Now',
       syncToCloudBtn: 'Synchroniser vers le Cloud',
       refreshCloudBtn: 'Refresh from Cloud',
-      syncedToast: 'Données synchronisées avec le cloud D1',
+      syncedToast: 'Données enregistrées et synchronisées',
       syncedCountsToast: 'Synchronisé : {c} clôture(s) et {t} transaction(s)',
       lastSyncedCountsLabel: 'Dernière sync : {c} clôture(s) · {t} transaction(s)',
-      cloudRefreshedToast: 'Données live récupérées depuis le cloud',
+      cloudRefreshedToast: 'Données actualisées',
       pendingCountHint: '{n} élément(s) en attente',
       neverSynced: 'Jamais synchronisé',
       lastSyncedAt: 'Dernière sync : {time}',
-      cardTitle: 'Base de données directe (Cloudflare D1)',
-      cardSubtitle: 'Toutes les transactions et clôtures sont lues et enregistrées directement dans Cloudflare D1 (akhlij-db) sans base locale.',
+      cardTitle: 'Connecté',
+      cardSubtitle: 'Les données sont enregistrées et synchronisées automatiquement.',
       gymIdLabel: 'ID Salle',
       recordsSummary: '{c} clôture(s) · {t} transaction(s)',
       sourceLocal: 'Local',
