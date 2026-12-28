@@ -23,6 +23,7 @@ import {
   getSportDisplayName,
   normalizePhoneForCompare,
 } from '@/lib/business-logic';
+import { getInsuranceStatus } from '@/lib/insurance';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,6 +82,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
         (m) => m.computedStatus === 'expiring' || m.computedStatus === 'expired'
       ).length,
       unpaid_balance: members.filter((m) => m.balanceDueMAD > 0).length,
+      uninsured: members.filter((m) => getInsuranceStatus(m.insurancePaidUntil).status === 'expired').length,
       active: members.filter((m) => m.computedStatus === 'active').length,
       expiring: members.filter((m) => m.computedStatus === 'expiring').length,
       expired: members.filter((m) => m.computedStatus === 'expired').length,
@@ -97,6 +99,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
           if (m.computedStatus !== 'expiring' && m.computedStatus !== 'expired') return false;
         } else if (statusFilter === 'unpaid_balance') {
           if (m.balanceDueMAD <= 0) return false;
+        } else if (statusFilter === 'uninsured') {
+          if (getInsuranceStatus(m.insurancePaidUntil).status !== 'expired') return false;
         } else if (statusFilter !== 'all' && m.computedStatus !== statusFilter) {
           return false;
         }
@@ -123,6 +127,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
       key: 'unpaid_balance',
       label: isAr ? 'مدينون' : 'Impayés',
       count: counts.unpaid_balance,
+    },
+    {
+      key: 'uninsured',
+      label: isAr ? 'بدون تأمين' : 'Sans assurance',
+      count: counts.uninsured,
     },
     { key: 'active', label: t.status.active, count: counts.active },
     { key: 'expiring', label: t.status.expiring, count: counts.expiring },

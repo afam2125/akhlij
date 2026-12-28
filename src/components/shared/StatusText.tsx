@@ -8,7 +8,8 @@ import type {
   PaymentType,
 } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
-import { BADGE_COLOR_STYLES, formatDisplayDate, todayISO } from '@/lib/business-logic';
+import { BADGE_COLOR_STYLES } from '@/lib/business-logic';
+import { getInsuranceStatus } from '@/lib/insurance';
 import { cn } from '@/lib/utils';
 
 interface StatusTextProps {
@@ -227,51 +228,70 @@ export const PaymentTypeBadge: React.FC<PaymentTypeBadgeProps> = ({
 interface InsuranceBadgeProps {
   insurancePaidUntil?: string | null;
   lang: Language;
+  showDate?: boolean;
   className?: string;
 }
 
 export const InsuranceBadge: React.FC<InsuranceBadgeProps> = ({
   insurancePaidUntil,
   lang,
+  showDate = false,
   className,
 }) => {
-  const clean = insurancePaidUntil ? insurancePaidUntil.trim().slice(0, 10) : "";
-  const isValid = Boolean(clean && clean >= todayISO());
+  const info = getInsuranceStatus(insurancePaidUntil);
   const isAr = lang === "ar";
-  const label = isValid
+
+  const label =
+    info.status === "valid"
+      ? isAr
+        ? "مؤمّن"
+        : "Assuré"
+      : info.status === "expiring"
+        ? isAr
+          ? "قريب الانتهاء"
+          : "Expire bientôt"
+        : isAr
+          ? "غير مؤمّن"
+          : "Expiré";
+
+  const title = info.formattedDate
     ? isAr
-      ? "مؤمّن"
-      : "Assur. valide"
-    : isAr
-      ? "تأمين غير مدفوع"
-      : "Assur. expirée";
-  const title = clean
-    ? isAr
-      ? `التأمين السنوي صالح إلى غاية ${formatDisplayDate(clean, lang)}`
-      : `Assurance annuelle valide jusqu’au ${formatDisplayDate(clean, lang)}`
+      ? `التأمين السنوي: ${info.formattedDate}`
+      : `Assurance annuelle : ${info.formattedDate}`
     : isAr
       ? "لم يتم تسجيل التأمين السنوي"
       : "Aucune assurance annuelle enregistrée";
+
+  const styleClass =
+    info.status === "valid"
+      ? "bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]"
+      : info.status === "expiring"
+        ? "bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]"
+        : "bg-[var(--accent-rose-soft)] border-[var(--accent-rose-border)] text-[var(--accent-rose)]";
+
+  const dotClass =
+    info.status === "valid"
+      ? "bg-[var(--accent-emerald)]"
+      : info.status === "expiring"
+        ? "bg-[var(--accent-amber)]"
+        : "bg-[var(--accent-rose)]";
 
   return (
     <span
       title={title}
       className={cn(
         "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold whitespace-nowrap",
-        isValid
-          ? "bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]"
-          : "bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]",
+        styleClass,
         className
       )}
     >
-      <span
-        className={cn(
-          "h-1.5 w-1.5 rounded-full shrink-0",
-          isValid ? "bg-[var(--accent-emerald)]" : "bg-[var(--accent-amber)]"
-        )}
-        aria-hidden="true"
-      />
+      <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", dotClass)} aria-hidden="true" />
       <span>{label}</span>
+      {showDate && info.formattedDate && (
+        <span dir="ltr" className="font-num tabular-nums opacity-90">
+          · {info.formattedDate}
+        </span>
+      )}
     </span>
   );
 };

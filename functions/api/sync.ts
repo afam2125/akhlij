@@ -358,6 +358,7 @@ async function computeMemberBalance(
     if (!r.meta_json) continue;
     try {
       const meta = JSON.parse(r.meta_json) as Record<string, unknown>;
+      if (meta.isInsurance === true || meta.kind === "insurance") continue;
       if (asFiniteNum(meta.memberId, 0) !== memberId) continue;
       memberTxs.push({
         id: r.id,

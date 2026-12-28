@@ -24,7 +24,8 @@ import {
   todayISO,
 } from '@/lib/business-logic';
 import { compressImageToBase64, cn } from '@/lib/utils';
-import { saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
+import { recordInsurancePaymentInD1, saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
+import { DEFAULT_INSURANCE_FEE_MAD, computeNextInsurancePaidUntil } from '@/lib/insurance';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -72,6 +73,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const [sportPlanId, setSportPlanId] = useState<number>(activePlans[0]?.id ?? 0);
   const [cinOrGuardianNote, setCinOrGuardianNote] = useState('');
   const [insurancePaidUntil, setInsurancePaidUntil] = useState('');
+  const [collectInsuranceNow, setCollectInsuranceNow] = useState(false);
+  const [insuranceFeeInput, setInsuranceFeeInput] = useState<string>(String(DEFAULT_INSURANCE_FEE_MAD));
   const [photoBase64, setPhotoBase64] = useState<string | undefined>(undefined);
 
   const [includePlan, setIncludePlan] = useState(true);
@@ -138,6 +141,8 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setSportPlanId(defaultPlan?.id ?? 0);
       setCinOrGuardianNote('');
       setInsurancePaidUntil('');
+      setCollectInsuranceNow(false);
+      setInsuranceFeeInput(String(DEFAULT_INSURANCE_FEE_MAD));
       setPhotoBase64(undefined);
       setIncludePlan(true);
       setPlanDuration('monthly');
@@ -349,10 +354,23 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           createdPayment = await savePaymentToD1(paymentPayload, savedMember, selectedPlan, lang);
         }
 
+        let finalMember: Member & { id: number } = savedMember;
+        if (collectInsuranceNow) {
+          const insFee = Math.max(0, roundMAD(Number(insuranceFeeInput) || 0));
+          const insRes = await recordInsurancePaymentInD1({
+            memberId: savedMember.id,
+            amountMAD: insFee,
+            paymentDate: todayISO(),
+            isDemo,
+          });
+          finalMember = { ...savedMember, insurancePaidUntil: insRes.insurancePaidUntil };
+          if (!createdPayment) createdPayment = insRes.payment;
+        }
+
         toast.success(t.members.savedToast, {
           description: `${finalCode} · ${trimmedName}`,
         });
-        await onSaved?.(savedMember, createdPayment);
+        await onSaved?.(finalMember, createdPayment);
         onOpenChange(false);
       }
     } catch (err) {
@@ -575,14 +593,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  const today = todayISO();
-                  const baseStr = insurancePaidUntil && insurancePaidUntil >= today ? insurancePaidUntil : today;
-                  const [y, m, d] = baseStr.split("-").map(Number);
-                  const next = new Date(y + 1, (m || 1) - 1, d || 1);
-                  const iso = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
-                  setInsurancePaidUntil(iso);
-                }}
+                onClick={() => setInsurancePaidUntil(computeNextInsurancePaidUntil(insurancePaidUntil))}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-2.5 py-1 text-xs font-extrabold text-[var(--accent-emerald)] hover:opacity-90 cursor-pointer"
               >
                 <span>{isAr ? '+1 سنة' : '+1 an'}</span>
@@ -607,6 +618,44 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
             value={insurancePaidUntil}
             onChange={(e) => setInsurancePaidUntil(e.target.value)}
           />
+          {!isEditing && (
+            <div className="pt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--text-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={collectInsuranceNow}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setCollectInsuranceNow(checked);
+                    if (checked && !insurancePaidUntil) {
+                      setInsurancePaidUntil(computeNextInsurancePaidUntil(null));
+                    }
+                  }}
+                  className="h-4 w-4 rounded accent-[var(--accent-emerald)]"
+                />
+                <span>
+                  {isAr
+                    ? "تحصيل واجب التأمين السنوي الآن"
+                    : "Encaisser l’assurance annuelle maintenant"}
+                </span>
+              </label>
+              {collectInsuranceNow && (
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    dir="ltr"
+                    value={insuranceFeeInput}
+                    onChange={(e) => setInsuranceFeeInput(e.target.value)}
+                    className="h-8 w-24 font-num tabular-nums text-start font-extrabold bg-[var(--bg-surface)]"
+                    aria-label={isAr ? "مبلغ التأمين (DH)" : "Montant assurance (DH)"}
+                  />
+                  <span className="text-xs font-bold text-[var(--text-muted)]">DH</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <label className="flex items-start gap-3 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-3 text-sm cursor-pointer">

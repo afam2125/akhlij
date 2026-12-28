@@ -285,7 +285,8 @@ export function buildMemberSummaries(
     .filter((m): m is Member & { id: number } => typeof m.id === 'number')
     .map((m) => {
       const mPayments = paymentsByMember.get(m.id) ?? [];
-      const sortedPayments = [...mPayments].sort((a, b) => {
+      const subPayments = mPayments.filter((p) => !p.isInsurance);
+      const sortedPayments = [...subPayments].sort((a, b) => {
         if (b.endDate !== a.endDate) return b.endDate.localeCompare(a.endDate);
         return b.paidAt.localeCompare(a.paidAt);
       });

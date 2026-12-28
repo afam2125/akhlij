@@ -451,6 +451,11 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
           : undefined;
       const priceOverrideReason =
         meta && asStr(meta.priceOverrideReason) ? asStr(meta.priceOverrideReason) : undefined;
+      const isInsurance = Boolean(
+        (meta && (meta.isInsurance === true || meta.kind === 'insurance')) ||
+        catName === 'assurance annuelle' ||
+        catName === 'التأمين السنوي'
+      );
 
       payments.push({
         id: numericIdFromCloudId(cloudId, 'payment-', idx),
@@ -475,6 +480,7 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         planPriceMAD,
         standardPlanPriceMAD,
         priceOverrideReason,
+        isInsurance,
         isDemo,
         demoBatch,
         voidedAt,
@@ -683,6 +689,34 @@ export async function savePaymentToD1(
     subscriptionId,
     planPriceMAD: planPriceVal,
     standardPlanPriceMAD: stdPlanPriceVal,
+  };
+}
+
+/** Record an annual insurance payment via /api/insurance (allowed for Owner & Gérant). */
+export async function recordInsurancePaymentInD1(params: {
+  memberId: number;
+  amountMAD: number;
+  paymentDate: string;
+  note?: string;
+  isDemo?: boolean;
+}): Promise<{ payment: Payment & { id: number }; insurancePaidUntil: string }> {
+  const data = await apiRequest<{
+    ok: boolean;
+    insurancePaidUntil: string;
+    payment: Payment & { id: number };
+  }>("/api/insurance", {
+    method: "POST",
+    body: JSON.stringify({
+      memberId: params.memberId,
+      amountMAD: Number(params.amountMAD) || 0,
+      paymentDate: params.paymentDate,
+      note: params.note?.trim() || "",
+      isDemo: Boolean(params.isDemo),
+    }),
+  });
+  return {
+    payment: data.payment,
+    insurancePaidUntil: data.insurancePaidUntil,
   };
 }
 

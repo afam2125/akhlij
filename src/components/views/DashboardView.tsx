@@ -61,6 +61,7 @@ import {
   StatusText,
 } from '@/components/shared/StatusText';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
+import { OwnerMobileOverview } from '@/components/views/OwnerMobileOverview';
 import { cn } from '@/lib/utils';
 
 interface DashboardViewProps {
@@ -292,7 +293,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const currencyLabel = t.common.currency;
 
   return (
-    <div className="space-y-5">
+    <>
+      {readOnly && (
+        <div className="md:hidden">
+          <OwnerMobileOverview
+            members={members}
+            payments={payments}
+            expenses={expenses}
+            sportsPlans={sportsPlans}
+            lang={lang}
+            t={t}
+            onOpenMemberDetail={onOpenMemberDetail}
+            onNavigateMembers={onNavigateMembers}
+          />
+        </div>
+      )}
+      <div className={cn("space-y-5", readOnly && "hidden md:block")}>
       {/* HERO REVENUE & CASH DRAWER BANNER */}
       <motion.section
         initial={{ opacity: 0, y: 6 }}
@@ -904,6 +920,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </CardContent>
         </Card>
       )}
-    </div>
+      </div>
+    </>
   );
 };

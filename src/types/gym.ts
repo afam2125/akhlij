@@ -36,7 +36,8 @@ export type MemberFilterPreset =
   | 'expiring'
   | 'expired'
   | 'attention'
-  | 'unpaid_balance';
+  | 'unpaid_balance'
+  | 'uninsured';
 
 export type MemberPaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
 
@@ -202,6 +203,7 @@ export interface Payment {
   endDate: string; // YYYY-MM-DD (local)
   paidAt: string; // ISO string
   notes?: string;
+  isInsurance?: boolean;
   isDemo?: boolean;
   demoBatch?: string | null;
   voidedAt?: string | null;

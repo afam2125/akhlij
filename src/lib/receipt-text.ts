@@ -110,15 +110,21 @@ export function buildReceiptData(
   const durLabel = getDurationLabel(payment.planDuration, lang);
 
   let paymentTypeLabel: string | null = null;
-  if (payment.paymentType === 'BALANCE_SETTLEMENT') {
+  if (payment.isInsurance) {
+    paymentTypeLabel = isAr ? 'التأمين السنوي' : 'Assurance annuelle';
+  } else if (payment.paymentType === 'BALANCE_SETTLEMENT') {
     paymentTypeLabel = isAr ? 'تسوية الرصيد' : 'Règlement du solde';
   } else if (payment.paymentType === 'PARTIAL') {
     paymentTypeLabel = isAr ? 'دفعة جزئية' : 'Paiement partiel';
   }
 
-  const serviceLabel = paymentTypeLabel
-    ? `${paymentTypeLabel} — ${sportName}`
-    : `${sportName} (${durLabel})`;
+  const serviceLabel = payment.isInsurance
+    ? isAr
+      ? 'التأمين السنوي'
+      : 'Assurance annuelle'
+    : paymentTypeLabel
+      ? `${paymentTypeLabel} — ${sportName}`
+      : `${sportName} (${durLabel})`;
 
   const rawIns = member.insurancePaidUntil?.trim().slice(0, 10) || '';
   const today = todayISO();

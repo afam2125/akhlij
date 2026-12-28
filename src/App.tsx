@@ -84,6 +84,7 @@ import { SportsPlansView } from '@/components/views/SportsPlansView';
 import { MemberFormModal } from '@/components/modals/MemberFormModal';
 import { RenewModal } from '@/components/modals/RenewModal';
 import { CollectInstallmentModal } from '@/components/modals/CollectInstallmentModal';
+import { InsurancePaymentModal } from '@/components/modals/InsurancePaymentModal';
 import { ExpenseDrawer, type ExpenseDrawerPrefill } from '@/components/modals/ExpenseDrawer';
 import { CashCloseoutDrawer } from '@/components/modals/CashCloseoutDrawer';
 import { ReceiptModal } from '@/components/modals/ReceiptModal';
@@ -160,6 +161,7 @@ export default function App() {
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [renewMember, setRenewMember] = useState<MemberWithSummary | null>(null);
   const [collectMember, setCollectMember] = useState<MemberWithSummary | null>(null);
+  const [insuranceMember, setInsuranceMember] = useState<MemberWithSummary | null>(null);
   const [quickRenewPickerOpen, setQuickRenewPickerOpen] = useState(false);
   const [quickRenewSelectedId, setQuickRenewSelectedId] = useState<string>('');
   const [expenseDrawerOpen, setExpenseDrawerOpen] = useState(false);
@@ -579,7 +581,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex text-[15px] sm:text-base">
+    <div className="min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] flex text-[15px] sm:text-base">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -904,7 +906,7 @@ export default function App() {
         </header>
 
         {/* Active View Viewport */}
-        <main className="no-print pb-mobile-nav flex-1 p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto">
+        <main className="no-print pb-mobile-nav flex-1 min-w-0 overflow-x-hidden p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto">
           {isOffline && (
             <div
               role="status"
@@ -945,12 +947,14 @@ export default function App() {
             </div>
           )}
 
-          <div className="sm:hidden mb-4">
-            <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
-              {viewMeta[activeView].title}
-            </h1>
-            <p className="text-sm text-[var(--text-muted)] mt-0.5">{viewMeta[activeView].subtitle}</p>
-          </div>
+          {!(isOwner && activeView === 'dashboard') && (
+            <div className="sm:hidden mb-4">
+              <h1 className="text-xl font-extrabold tracking-tight text-[var(--text-primary)] leading-tight">
+                {viewMeta[activeView].title}
+              </h1>
+              <p className="text-sm text-[var(--text-muted)] mt-0.5">{viewMeta[activeView].subtitle}</p>
+            </div>
+          )}
 
           {activeView === 'dashboard' && (
             <DashboardView
@@ -1275,9 +1279,23 @@ export default function App() {
         onCollectPayment={(m) => {
           if (!isOwner) setCollectMember(m);
         }}
+        onPayInsurance={(m) => setInsuranceMember(m)}
         onPrintCard={(m) => setCardMember(m)}
         onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}
         onDeleted={refreshFromD1}
+      />
+
+      <InsurancePaymentModal
+        open={!!insuranceMember}
+        onOpenChange={(open) => !open && setInsuranceMember(null)}
+        member={insuranceMember}
+        lang={lang}
+        onSaved={async () => {
+          await refreshFromD1();
+        }}
+        onSendReceipt={(payment, updatedMember) => {
+          setReceiptState({ payment, member: updatedMember });
+        }}
       />
 
       <ReceiptModal

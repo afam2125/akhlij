@@ -6,6 +6,7 @@ import {
   QrCode,
   Receipt,
   RefreshCw,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,6 +26,7 @@ import {
   getSportDisplayName,
 } from '@/lib/business-logic';
 import { deleteMemberFromD1 } from '@/lib/d1-api';
+import { getInsuranceStatus } from '@/lib/insurance';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -58,6 +60,7 @@ interface MemberDetailModalProps {
   onEdit: (member: MemberWithSummary) => void;
   onRenew: (member: MemberWithSummary) => void;
   onCollectPayment?: (member: MemberWithSummary) => void;
+  onPayInsurance?: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
   onDeleted?: () => Promise<void>;
@@ -77,6 +80,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   onEdit,
   onRenew,
   onCollectPayment,
+  onPayInsurance,
   onPrintCard,
   onPrintReceipt,
   onDeleted,
@@ -262,6 +266,73 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
         </div>
 
+        {/* Annual Insurance Card (visible for both Owner & Gérant) */}
+        {(() => {
+          const ins = getInsuranceStatus(member.insurancePaidUntil);
+          const cardClass =
+            ins.status === "valid"
+              ? "border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/35"
+              : ins.status === "expiring"
+                ? "border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/45"
+                : "border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/40";
+          const iconClass =
+            ins.status === "valid"
+              ? "text-[var(--accent-emerald)]"
+              : ins.status === "expiring"
+                ? "text-[var(--accent-amber)]"
+                : "text-[var(--accent-rose)]";
+          return (
+            <div
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${cardClass}`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldCheck className={`h-5 w-5 shrink-0 mt-0.5 ${iconClass}`} />
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-extrabold text-[var(--text-primary)]">
+                      {isAr ? "التأمين السنوي" : "Assurance annuelle"}
+                    </span>
+                    <InsuranceBadge
+                      insurancePaidUntil={member.insurancePaidUntil}
+                      lang={lang}
+                      showDate
+                    />
+                  </div>
+                  <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                    {ins.formattedDate
+                      ? ins.status === "expired"
+                        ? isAr
+                          ? `منتهي منذ ${ins.formattedDate}`
+                          : `Expirée depuis le ${ins.formattedDate}`
+                        : isAr
+                          ? `صالح إلى غاية ${ins.formattedDate}${ins.daysRemaining !== null ? ` (${ins.daysRemaining} يوم)` : ""}`
+                          : `Valide jusqu’au ${ins.formattedDate}${ins.daysRemaining !== null ? ` (${ins.daysRemaining} j)` : ""}`
+                      : isAr
+                        ? "لم يتم أداء التأمين السنوي بعد"
+                        : "Aucune assurance annuelle payée"}
+                  </p>
+                </div>
+              </div>
+              {onPayInsurance && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onPayInsurance(member)}
+                  className="shrink-0 rounded-xl bg-[var(--bg-surface)] font-extrabold border-[var(--border-strong)] hover:border-[var(--accent-emerald-border)] hover:text-[var(--accent-emerald)]"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>
+                    {isAr
+                      ? "دفع / تجديد التأمين"
+                      : "Payer / Renouveler l’assurance"}
+                  </span>
+                </Button>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Active Subscription Balance Strip when balance due > 0 */}
         {member.balanceDueMAD > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-4 py-3 text-sm">
@@ -319,9 +390,19 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                         <td className="py-3 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className={isVoided ? 'line-through' : ''}>
-                              {getSportDisplayName(sp, lang)}
+                              {p.isInsurance
+                                ? isAr
+                                  ? 'التأمين السنوي'
+                                  : 'Assurance annuelle'
+                                : getSportDisplayName(sp, lang)}
                             </span>
-                            <PaymentTypeBadge paymentType={p.paymentType} lang={lang} />
+                            {p.isInsurance ? (
+                              <span className="rounded-md border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-emerald)]">
+                                {isAr ? 'تأمين' : 'Assurance'}
+                              </span>
+                            ) : (
+                              <PaymentTypeBadge paymentType={p.paymentType} lang={lang} />
+                            )}
                             {isVoided && (
                               <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
                                 {isAr ? 'ملغى' : 'Annulé'}
