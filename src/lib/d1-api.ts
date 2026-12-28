@@ -1125,11 +1125,15 @@ export async function fetchAuditLogsFromD1(filters: AuditLogFilters = {}): Promi
 
 /** List active staff members with their monthly payouts from D1. */
 export async function fetchStaffFromD1(
-  month?: string
+  month?: string,
+  options?: { includeInactive?: boolean }
 ): Promise<{ month: string; staff: StaffMember[] }> {
-  const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+  const params = new URLSearchParams();
+  if (month) params.set("month", month);
+  if (options?.includeInactive) params.set("include_inactive", "1");
+  const qs = params.toString();
   const data = await apiRequest<{ ok: boolean; month: string; staff: StaffMember[] }>(
-    `/api/staff${qs}`,
+    `/api/staff${qs ? `?${qs}` : ""}`,
     { method: "GET", cache: "no-store" }
   );
   return {

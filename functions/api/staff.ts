@@ -112,6 +112,7 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
     await ensureSchema(env.DB);
     const url = new URL(request.url);
     const month = normalizeMonth(url.searchParams.get("month"));
+    const includeInactive = url.searchParams.get("include_inactive") === "1";
     const gymId = DEFAULT_GYM_ID;
     const shape = await inspectStaffTable(env.DB);
 
@@ -122,13 +123,17 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
       conditions.push("gym_id = ?");
       params.push(gymId);
     }
-    if (shape.hasIsActive) {
+    if (shape.hasIsActive && !includeInactive) {
       conditions.push("is_active = 1");
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+    const orderClause =
+      shape.hasIsActive && includeInactive
+        ? "ORDER BY is_active DESC, name ASC, id ASC"
+        : "ORDER BY name ASC, id ASC";
     const staffRes = await env.DB.prepare(
-      `SELECT * FROM staff ${whereClause} ORDER BY name ASC, id ASC`
+      `SELECT * FROM staff ${whereClause} ${orderClause}`
     )
       .bind(...params)
       .all<Record<string, unknown>>();

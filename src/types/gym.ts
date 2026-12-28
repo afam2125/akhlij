@@ -26,6 +26,7 @@ export type AppView =
   | 'checkin'
   | 'payments'
   | 'reports'
+  | 'staff'
   | 'audit'
   | 'settings';
 

@@ -13,11 +13,18 @@ import { NativeSelect } from '@/components/ui/select-native';
 import { Drawer } from '@/components/ui/drawer';
 import { cn } from '@/lib/utils';
 
+export interface ExpenseDrawerPrefill {
+  chip?: ExpenseQuickChip;
+  staffId?: number | string | null;
+  staffName?: string;
+}
+
 interface ExpenseDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lang: Language;
   t: Translations;
+  initialPrefill?: ExpenseDrawerPrefill | null;
   onSaved?: (expense: Expense & { id: number }) => void;
 }
 
@@ -37,6 +44,7 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
   onOpenChange,
   lang,
   t,
+  initialPrefill = null,
   onSaved,
 }) => {
   const isAr = lang === 'ar';
@@ -57,15 +65,40 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
 
   useEffect(() => {
     if (!open) return;
-    setQuickChip('operating');
-    setCategory('cleaning');
     setAmountMAD('');
     setDate(todayISO());
-    setNote('');
     setIsDemo(false);
     setDemoTouched(false);
-    setSelectedStaffId('');
-  }, [open]);
+
+    if (initialPrefill && (initialPrefill.chip === 'salary' || initialPrefill.chip === 'advance')) {
+      const chip = initialPrefill.chip;
+      const prefix =
+        chip === 'salary'
+          ? isAr
+            ? 'راتب - '
+            : 'Salaire - '
+          : isAr
+            ? 'تسبيق - '
+            : 'Avance - ';
+      setQuickChip(chip);
+      setCategory('other');
+      setSelectedStaffId(
+        initialPrefill.staffId !== null && initialPrefill.staffId !== undefined
+          ? String(initialPrefill.staffId)
+          : ''
+      );
+      setNote(
+        initialPrefill.staffName
+          ? `${prefix}${initialPrefill.staffName}`
+          : prefix
+      );
+    } else {
+      setQuickChip('operating');
+      setCategory('cleaning');
+      setNote('');
+      setSelectedStaffId('');
+    }
+  }, [open, initialPrefill, isAr]);
 
   useEffect(() => {
     if (!open || !isStaffPayout) return;

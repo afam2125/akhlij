@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Dumbbell,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
+  UserCog,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
@@ -41,7 +44,7 @@ import {
 } from '@/components/ui/dialog';
 import { AgeBadge } from '@/components/shared/StatusText';
 import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
-import { StaffSalariesSection } from '@/components/settings/StaffSalariesSection';
+
 
 interface SportsPlansViewProps {
   sportsPlans: SportPlan[];
@@ -54,6 +57,7 @@ interface SportsPlansViewProps {
   lastLoadedAt?: string | null;
   closeoutsCount?: number;
   transactionsCount?: number;
+  onOpenStaff?: () => void;
 }
 
 const TOP_BORDER_BY_COLOR: Record<BadgeColor, string> = {
@@ -90,6 +94,7 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
   lastLoadedAt = null,
   closeoutsCount = 0,
   transactionsCount = 0,
+  onOpenStaff,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SportPlan | null>(null);
@@ -378,12 +383,44 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
         </div>
       )}
 
-      {/* Staff & Monthly Salaries (D1) */}
-      <StaffSalariesSection
-        lang={lang}
-        readOnly={readOnly}
-        refreshKey={`${lastLoadedAt ?? ""}:${transactionsCount}`}
-      />
+      {/* Compact link to dedicated Staff & Salaries page */}
+      {onOpenStaff && (
+        <Card className="border-[var(--accent-cyan-border)]/70">
+          <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]">
+                <UserCog className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-[var(--text-primary)]">
+                  {lang === 'ar' ? 'الطاقم والرواتب' : 'Équipe & Salaires'}
+                </p>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {lang === 'ar'
+                    ? 'تم نقل إدارة الموظفين والأجور والتسبيقات إلى صفحتها الخاصة.'
+                    : 'La gestion de l’équipe, des salaires et des avances est disponible sur sa page dédiée.'}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 px-3.5 rounded-xl border-[var(--accent-cyan-border)] text-[var(--accent-cyan)] hover:bg-[var(--accent-cyan-soft)] font-extrabold shrink-0"
+              onClick={onOpenStaff}
+            >
+              <span>
+                {lang === 'ar' ? 'فتح الصفحة' : 'Ouvrir la page'}
+              </span>
+              {lang === 'ar' ? (
+                <ArrowLeft className="h-4 w-4" />
+              ) : (
+                <ArrowRight className="h-4 w-4" />
+              )}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Add / Edit Sport Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

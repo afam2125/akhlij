@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
+  UserCog,
   Users,
   Wallet,
   WifiOff,
@@ -77,12 +78,13 @@ import { MembersView } from '@/components/views/MembersView';
 import { QuickCheckInView } from '@/components/views/QuickCheckInView';
 import { PaymentsBackupView } from '@/components/views/PaymentsBackupView';
 import { HistoryReportsView } from '@/components/views/HistoryReportsView';
+import { StaffView } from '@/components/views/StaffView';
 import { AuditLogView } from '@/components/views/AuditLogView';
 import { SportsPlansView } from '@/components/views/SportsPlansView';
 import { MemberFormModal } from '@/components/modals/MemberFormModal';
 import { RenewModal } from '@/components/modals/RenewModal';
 import { CollectInstallmentModal } from '@/components/modals/CollectInstallmentModal';
-import { ExpenseDrawer } from '@/components/modals/ExpenseDrawer';
+import { ExpenseDrawer, type ExpenseDrawerPrefill } from '@/components/modals/ExpenseDrawer';
 import { CashCloseoutDrawer } from '@/components/modals/CashCloseoutDrawer';
 import { ReceiptModal } from '@/components/modals/ReceiptModal';
 import { MemberCardModal } from '@/components/modals/MemberCardModal';
@@ -161,6 +163,7 @@ export default function App() {
   const [quickRenewPickerOpen, setQuickRenewPickerOpen] = useState(false);
   const [quickRenewSelectedId, setQuickRenewSelectedId] = useState<string>('');
   const [expenseDrawerOpen, setExpenseDrawerOpen] = useState(false);
+  const [expensePrefill, setExpensePrefill] = useState<ExpenseDrawerPrefill | null>(null);
   const [closeoutDrawerOpen, setCloseoutDrawerOpen] = useState(false);
   const [detailMemberId, setDetailMemberId] = useState<number | null>(null);
   const [cardMember, setCardMember] = useState<MemberWithSummary | null>(null);
@@ -378,6 +381,7 @@ export default function App() {
     { id: 'checkin', label: t.nav.checkin, shortLabel: lang === 'ar' ? 'الحضور' : 'Pointage', Icon: QrCode },
     { id: 'payments', label: t.nav.payments, shortLabel: lang === 'ar' ? 'الصندوق' : 'Caisse', Icon: Wallet },
     { id: 'reports', label: t.nav.reports, shortLabel: lang === 'ar' ? 'التقارير' : 'Rapports', Icon: BarChart3 },
+    { id: 'staff', label: lang === 'ar' ? 'الطاقم والرواتب' : 'Équipe & Salaires', shortLabel: lang === 'ar' ? 'الطاقم' : 'Équipe', Icon: UserCog },
     { id: 'audit', label: t.nav.audit, shortLabel: lang === 'ar' ? 'التدقيق' : 'Audit', Icon: ShieldCheck },
     { id: 'settings', label: t.nav.settings, shortLabel: lang === 'ar' ? 'الأثمنة' : 'Tarifs', Icon: SlidersHorizontal },
   ];
@@ -386,7 +390,7 @@ export default function App() {
     : allNavItems.filter((item) => item.id !== 'audit');
 
   // Mobile sticky frosted-glass bottom tab bar (1-thumb views)
-  const bottomNavItems = navItems.filter((item) => item.id !== 'settings');
+  const bottomNavItems = navItems.filter((item) => item.id !== 'settings' && item.id !== 'staff');
 
   const viewMeta: Record<AppView, { title: string; subtitle: string }> = {
     dashboard: { title: t.dashboard.title, subtitle: t.dashboard.subtitle },
@@ -394,6 +398,13 @@ export default function App() {
     checkin: { title: t.checkin.title, subtitle: t.checkin.subtitle },
     payments: { title: t.payments.title, subtitle: t.payments.subtitle },
     reports: { title: t.reports.title, subtitle: t.reports.subtitle },
+    staff: {
+      title: lang === 'ar' ? 'الطاقم والرواتب' : 'Équipe & Salaires',
+      subtitle:
+        lang === 'ar'
+          ? 'متابعة الأجور الشهرية والتسبيقات المرتبطة مباشرة بالمصاريف'
+          : 'Suivi des salaires mensuels et avances liés aux dépenses',
+    },
     audit: {
       title: lang === 'ar' ? 'سجل التدقيق' : 'Journal d’audit',
       subtitle:
@@ -1057,6 +1068,23 @@ export default function App() {
             />
           )}
 
+          {activeView === 'staff' && (
+            <StaffView
+              lang={lang}
+              readOnly={isOwner}
+              refreshKey={`${lastLoadedAt ?? ""}:${rawExpenses.length}`}
+              onRecordPayout={(member) => {
+                if (isOwner) return;
+                setExpensePrefill({
+                  chip: 'salary',
+                  staffId: member.id,
+                  staffName: member.name,
+                });
+                setExpenseDrawerOpen(true);
+              }}
+            />
+          )}
+
           {activeView === 'audit' && isOwner && (
             <AuditLogView lang={lang} />
           )}
@@ -1073,6 +1101,7 @@ export default function App() {
               lastLoadedAt={lastLoadedAt}
               closeoutsCount={rawCashCloseouts.length}
               transactionsCount={rawPayments.length + rawExpenses.length}
+              onOpenStaff={() => handleNavigate('staff')}
             />
           )}
         </main>
@@ -1195,9 +1224,13 @@ export default function App() {
 
           <ExpenseDrawer
             open={expenseDrawerOpen}
-            onOpenChange={setExpenseDrawerOpen}
+            onOpenChange={(open) => {
+              setExpenseDrawerOpen(open);
+              if (!open) setExpensePrefill(null);
+            }}
             lang={lang}
             t={t}
+            initialPrefill={expensePrefill}
             onSaved={() => {
               void refreshFromD1();
             }}
