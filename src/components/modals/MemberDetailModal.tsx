@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Banknote,
   MessageCircle,
   Pencil,
   QrCode,
@@ -34,7 +35,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { AgeBadge, SportBadge, StatusText } from '@/components/shared/StatusText';
+import {
+  AgeBadge,
+  PaymentStatusBadge,
+  PaymentTypeBadge,
+  SportBadge,
+  StatusText,
+} from '@/components/shared/StatusText';
 
 interface MemberDetailModalProps {
   open: boolean;
@@ -49,6 +56,7 @@ interface MemberDetailModalProps {
   isOwner?: boolean;
   onEdit: (member: MemberWithSummary) => void;
   onRenew: (member: MemberWithSummary) => void;
+  onCollectPayment?: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
   onPrintReceipt: (payment: Payment, member: MemberWithSummary) => void;
   onDeleted?: () => Promise<void>;
@@ -67,10 +75,12 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
   isOwner = false,
   onEdit,
   onRenew,
+  onCollectPayment,
   onPrintCard,
   onPrintReceipt,
   onDeleted,
 }) => {
+  const isAr = lang === 'ar';
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!member) return null;
@@ -114,7 +124,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
       toast.error(
         err instanceof Error
           ? err.message
-          : lang === 'ar'
+          : isAr
             ? 'تعذر حذف المنخرط'
             : 'Impossible de supprimer'
       );
@@ -165,6 +175,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                   colorBadge={member.sportPlan?.colorBadge ?? 'emerald'}
                 />
                 <StatusText status={member.computedStatus} t={t} pill />
+                <PaymentStatusBadge
+                  status={member.paymentStatus}
+                  balanceDueMAD={member.balanceDueMAD}
+                  lang={lang}
+                />
               </div>
               <div className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--text-secondary)]">
                 <span className="font-num tabular-nums" dir="ltr">
@@ -182,6 +197,17 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onCollectPayment(member)}
+                className="border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80 font-extrabold"
+              >
+                <Banknote className="h-3.5 w-3.5" />
+                <span>{isAr ? 'تحصيل دفعة' : 'Encaisser'}</span>
+              </Button>
+            )}
             {!readOnly && (
               <Button size="sm" onClick={() => onRenew(member)}>
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -231,6 +257,30 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           </div>
         </div>
 
+        {/* Active Subscription Balance Strip when balance due > 0 */}
+        {member.balanceDueMAD > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-num tabular-nums">
+              <span className="font-bold text-[var(--text-primary)]">
+                {isAr ? 'الاشتراك الحالي:' : 'Abonnement actuel :'}{' '}
+                {formatMAD(member.activePlanPriceMAD)}
+              </span>
+              <span className="font-bold text-[var(--accent-volt)]">
+                {isAr ? 'مدفوع:' : 'Payé :'} {formatMAD(member.activeAmountPaidMAD)}
+              </span>
+              <span className="font-extrabold text-[var(--accent-rose)]">
+                {isAr ? 'الباقي:' : 'Reste :'} {formatMAD(member.balanceDueMAD)}
+              </span>
+            </div>
+            {!readOnly && onCollectPayment && (
+              <Button size="sm" onClick={() => onCollectPayment(member)}>
+                <Banknote className="h-3.5 w-3.5" />
+                <span>{isAr ? 'تحصيل دفعة' : 'Encaisser'}</span>
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* Payment History */}
         <div className="space-y-2.5 pt-2">
           <h4 className="text-base font-extrabold text-[var(--text-primary)]">
@@ -262,14 +312,17 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                         }`}
                       >
                         <td className="py-3 px-3 font-bold text-[var(--text-primary)] whitespace-nowrap">
-                          <span className={isVoided ? 'line-through' : ''}>
-                            {getSportDisplayName(sp, lang)}
-                          </span>
-                          {isVoided && (
-                            <span className="ms-1.5 rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
-                              {lang === 'ar' ? 'ملغى' : 'Annulé'}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={isVoided ? 'line-through' : ''}>
+                              {getSportDisplayName(sp, lang)}
                             </span>
-                          )}
+                            <PaymentTypeBadge paymentType={p.paymentType} lang={lang} />
+                            {isVoided && (
+                              <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                {isAr ? 'ملغى' : 'Annulé'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-[var(--text-secondary)] whitespace-nowrap">
                           {t.plans[p.planDuration]}

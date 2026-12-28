@@ -153,6 +153,31 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <span className="text-slate-500">{t.receipt.method}</span>
               <span>{t.methods[payment.paymentMethod]}</span>
             </div>
+            {payment.paymentType && payment.paymentType !== 'FULL' && (
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-slate-500">
+                  {lang === 'ar' ? 'نوع الأداء' : 'Type de paiement'}
+                </span>
+                <span className="font-bold">
+                  {payment.paymentType === 'BALANCE_SETTLEMENT'
+                    ? lang === 'ar'
+                      ? 'تسوية الرصيد'
+                      : 'Règlement du solde'
+                    : lang === 'ar'
+                      ? 'دفع جزئي'
+                      : 'Paiement partiel'}
+                </span>
+              </div>
+            )}
+            {typeof payment.planPriceMAD === 'number' &&
+              payment.planPriceMAD !== payment.amountMAD && (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-slate-500">
+                    {lang === 'ar' ? 'ثمن الاشتراك المتفق عليه' : 'Prix convenu'}
+                  </span>
+                  <span className="font-num font-semibold">{formatMAD(payment.planPriceMAD)}</span>
+                </div>
+              )}
             {payment.notes && (
               <div className="flex items-start justify-between gap-4">
                 <span className="text-slate-500">{t.common.notes}</span>

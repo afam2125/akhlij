@@ -8,8 +8,11 @@ import type {
   ExpenseCategory,
   Language,
   Member,
+  MemberPaymentStatus,
+  MemberWithSummary,
   Payment,
   PaymentMethod,
+  PaymentType,
   PlanDuration,
   SportPlan,
   UserRole,
@@ -96,6 +99,8 @@ const VALID_DURATIONS = new Set<PlanDuration>([
 ]);
 
 const VALID_METHODS = new Set<PaymentMethod>(['cash', 'transfer', 'association_fee']);
+const VALID_PAYMENT_TYPES = new Set<PaymentType>(['FULL', 'PARTIAL', 'BALANCE_SETTLEMENT']);
+const VALID_PAYMENT_STATUSES = new Set<MemberPaymentStatus>(['PAID', 'PARTIAL', 'UNPAID']);
 
 function asNum(v: unknown, fallback = 0): number {
   const n = Number(v);
@@ -288,7 +293,28 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
   const rawCloseouts = Array.isArray(data.closeouts) ? data.closeouts : [];
   const rawTransactions = Array.isArray(data.transactions) ? data.transactions : [];
   const rawPlans = Array.isArray(data.sportsPlans) ? (data.sportsPlans as SportPlan[]) : [];
-  const rawMembers = Array.isArray(data.members) ? (data.members as Member[]) : [];
+  const rawMembersInput = Array.isArray(data.members) ? data.members : [];
+  const rawMembers: Member[] = rawMembersInput
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((m) => {
+      const base = m as unknown as Member;
+      const planPriceRaw =
+        m.planPrice !== undefined ? m.planPrice : m.plan_price !== undefined ? m.plan_price : undefined;
+      const amountPaidRaw =
+        m.amountPaid !== undefined ? m.amountPaid : m.amount_paid !== undefined ? m.amount_paid : undefined;
+      const balanceDueRaw =
+        m.balanceDue !== undefined ? m.balanceDue : m.balance_due !== undefined ? m.balance_due : undefined;
+      const statusRaw = asStr(m.paymentStatus ?? m.payment_status).toUpperCase();
+      return {
+        ...base,
+        planPrice: planPriceRaw !== undefined ? asNum(planPriceRaw, 0) : undefined,
+        amountPaid: amountPaidRaw !== undefined ? asNum(amountPaidRaw, 0) : undefined,
+        balanceDue: balanceDueRaw !== undefined ? asNum(balanceDueRaw, 0) : undefined,
+        paymentStatus: VALID_PAYMENT_STATUSES.has(statusRaw as MemberPaymentStatus)
+          ? (statusRaw as MemberPaymentStatus)
+          : undefined,
+      };
+    });
   const rawCheckins = Array.isArray(data.checkins) ? (data.checkins as CheckIn[]) : [];
   const paymentMetaMap =
     data.paymentMeta && typeof data.paymentMeta === 'object'
@@ -397,6 +423,24 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
       const rawMethod = asStr(item.payment_method, 'cash');
       const rawDuration = meta && asStr(meta.planDuration);
       const catName = asStr(item.category).trim().toLowerCase();
+      const rawPaymentType = asStr(item.payment_type ?? (meta && meta.paymentType), 'FULL').toUpperCase();
+      const paymentType: PaymentType = VALID_PAYMENT_TYPES.has(rawPaymentType as PaymentType)
+        ? (rawPaymentType as PaymentType)
+        : 'FULL';
+      const subscriptionId = meta && asStr(meta.subscriptionId) ? asStr(meta.subscriptionId) : undefined;
+      const planPriceMAD =
+        meta && meta.planPriceMAD !== undefined && Number.isFinite(Number(meta.planPriceMAD))
+          ? Number(meta.planPriceMAD)
+          : undefined;
+      const standardPlanPriceMAD =
+        meta &&
+        meta.standardPlanPriceMAD !== undefined &&
+        Number.isFinite(Number(meta.standardPlanPriceMAD))
+          ? Number(meta.standardPlanPriceMAD)
+          : undefined;
+      const priceOverrideReason =
+        meta && asStr(meta.priceOverrideReason) ? asStr(meta.priceOverrideReason) : undefined;
+
       payments.push({
         id: numericIdFromCloudId(cloudId, 'payment-', idx),
         cloudId,
@@ -415,6 +459,11 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
         endDate: (meta && asStr(meta.endDate)) || localDay,
         paidAt: occurredAt,
         notes: (meta && asStr(meta.notes)) || asStr(item.label) || undefined,
+        paymentType,
+        subscriptionId,
+        planPriceMAD,
+        standardPlanPriceMAD,
+        priceOverrideReason,
         isDemo,
         demoBatch,
         voidedAt,
@@ -553,20 +602,42 @@ export async function savePaymentToD1(
       : `${member.fullName} (${member.memberCode})`
     : payment.notes?.trim() || `#${payment.memberId}`;
 
-  await apiRequest(SYNC_ENDPOINT, {
+  const amountVal = Number(payment.amountMAD || 0);
+  const planPriceVal =
+    payment.planPriceMAD !== undefined && Number.isFinite(Number(payment.planPriceMAD))
+      ? Number(payment.planPriceMAD)
+      : amountVal;
+  const stdPlanPriceVal =
+    payment.standardPlanPriceMAD !== undefined &&
+    Number.isFinite(Number(payment.standardPlanPriceMAD))
+      ? Number(payment.standardPlanPriceMAD)
+      : planPriceVal;
+  const paymentType: PaymentType =
+    payment.paymentType || (amountVal < planPriceVal ? 'PARTIAL' : 'FULL');
+  const subscriptionId = payment.subscriptionId || `sub-${cloudId}`;
+
+  const res = await apiRequest<{
+    ok: boolean;
+    record?: Record<string, unknown>;
+  }>(SYNC_ENDPOINT, {
     method: 'POST',
     body: JSON.stringify({
       kind: 'transaction',
       record: {
         id: cloudId,
         type: 'payment',
+        payment_type: paymentType,
         category: sportPlan ? getSportDisplayName(sportPlan, lang) : '',
-        amount: Number(payment.amountMAD || 0),
+        amount: amountVal,
         payment_method: payment.paymentMethod || 'cash',
         label,
         occurred_at: toLocalOccurredAt(payment.paidAt),
         is_demo: payment.isDemo ? 1 : 0,
         demo_batch: payment.isDemo ? payment.demoBatch || 'manual' : null,
+        subscriptionId,
+        planPriceMAD: planPriceVal,
+        standardPlanPriceMAD: stdPlanPriceVal,
+        priceOverrideReason: payment.priceOverrideReason?.trim() || '',
         meta: {
           memberId: payment.memberId,
           sportPlanId: payment.sportPlanId,
@@ -574,12 +645,81 @@ export async function savePaymentToD1(
           startDate: payment.startDate,
           endDate: payment.endDate,
           notes: payment.notes?.trim() || '',
+          paymentType,
+          subscriptionId,
+          planPriceMAD: planPriceVal,
+          standardPlanPriceMAD: stdPlanPriceVal,
+          priceOverrideReason: payment.priceOverrideReason?.trim() || '',
         },
       },
     }),
   });
 
-  return { ...payment, id: idNum, cloudId };
+  const serverType =
+    res.record && typeof res.record.payment_type === 'string'
+      ? (res.record.payment_type as PaymentType)
+      : paymentType;
+
+  return {
+    ...payment,
+    id: idNum,
+    cloudId,
+    paymentType: VALID_PAYMENT_TYPES.has(serverType) ? serverType : paymentType,
+    subscriptionId,
+    planPriceMAD: planPriceVal,
+    standardPlanPriceMAD: stdPlanPriceVal,
+  };
+}
+
+/** Save a partial or full installment settlement against an active subscription's remaining balance. */
+export async function saveBalanceSettlementToD1(params: {
+  member: MemberWithSummary;
+  sportPlan: SportPlan | null | undefined;
+  amountMAD: number;
+  paymentMethod: PaymentMethod;
+  notes?: string;
+  isDemo?: boolean;
+  lang: Language;
+}): Promise<Payment & { id: number }> {
+  const { member, sportPlan, amountMAD, paymentMethod, notes, isDemo, lang } = params;
+  const latest = member.latestPayment;
+  const idNum = Date.now();
+  const cloudId = `payment-${idNum}`;
+  const paidAt = new Date().toISOString();
+  const subscriptionId =
+    member.activeSubscriptionId ||
+    (latest?.subscriptionId
+      ? latest.subscriptionId
+      : latest?.cloudId
+        ? `sub-${latest.cloudId}`
+        : `sub-payment-${latest?.id ?? member.id}`);
+  const startDate = latest?.startDate || todayISO();
+  const endDate = latest?.endDate || todayISO();
+  const sportPlanId = latest?.sportPlanId ?? member.sportPlanId;
+  const planDuration: PlanDuration = latest?.planDuration ?? 'monthly';
+  const effectiveDemo = isDemo !== undefined ? isDemo : Boolean(member.isDemo);
+
+  const payment: Payment = {
+    id: idNum,
+    cloudId,
+    memberId: member.id,
+    sportPlanId,
+    planDuration,
+    amountMAD: Number(amountMAD || 0),
+    paymentMethod,
+    startDate,
+    endDate,
+    paidAt,
+    notes: notes?.trim() || (lang === 'ar' ? 'تسوية الرصيد' : 'Règlement du solde'),
+    paymentType: 'BALANCE_SETTLEMENT',
+    subscriptionId,
+    planPriceMAD: member.activePlanPriceMAD,
+    standardPlanPriceMAD: latest?.standardPlanPriceMAD ?? member.activePlanPriceMAD,
+    isDemo: effectiveDemo,
+    demoBatch: effectiveDemo ? member.demoBatch || 'manual' : null,
+  };
+
+  return savePaymentToD1(payment, member, sportPlan, lang);
 }
 
 export async function deletePaymentFromD1(cloudIdOrId: string | number): Promise<void> {
@@ -982,5 +1122,3 @@ export async function logExportEventInD1(
     // Do not block the user's download if logging fails transiently
   }
 }
-
-

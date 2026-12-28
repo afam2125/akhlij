@@ -3,6 +3,7 @@ import type {
   CheckIn,
   Language,
   Member,
+  MemberPaymentStatus,
   MemberStatus,
   MemberWithSummary,
   Payment,
@@ -231,8 +232,28 @@ export function computeMemberStatus(latestEndDate?: string | null): {
   return { status: 'expired', daysRemaining };
 }
 
+/** Round MAD currency amounts to 2 decimals to avoid floating point drift. */
+export function roundMAD(value: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+/** Derive payment status from total plan price and total non-voided cash paid. */
+export function derivePaymentStatus(
+  planPrice: number,
+  amountPaid: number
+): MemberPaymentStatus {
+  const price = Math.max(0, roundMAD(planPrice));
+  const paid = Math.max(0, roundMAD(amountPaid));
+  if (price === 0 || paid >= price) return 'PAID';
+  if (paid <= 0) return 'UNPAID';
+  return 'PARTIAL';
+}
+
 /**
- * Enrich member records with live computed status, latest payment, linked sport plan, totals, and check-in history.
+ * Enrich member records with live computed status, latest payment, linked sport plan, totals,
+ * active subscription balance/status, and check-in history.
  */
 export function buildMemberSummaries(
   members: Member[],
@@ -268,9 +289,53 @@ export function buildMemberSummaries(
         if (b.endDate !== a.endDate) return b.endDate.localeCompare(a.endDate);
         return b.paidAt.localeCompare(a.paidAt);
       });
-      const latestPayment = sortedPayments[0] ?? null;
+      const rootPayments = sortedPayments.filter(
+        (p) => p.paymentType !== 'BALANCE_SETTLEMENT'
+      );
+      const latestRoot = rootPayments[0] ?? null;
+      const latestPayment = latestRoot ?? sortedPayments[0] ?? null;
+
+      let activeSubscriptionId: string | null = null;
+      let activePlanPriceMAD = 0;
+      let activeAmountPaidMAD = 0;
+      let balanceDueMAD = 0;
+      let paymentStatus: MemberPaymentStatus = 'PAID';
+
+      if (latestRoot) {
+        const subId =
+          latestRoot.subscriptionId ||
+          (latestRoot.cloudId ? `sub-${latestRoot.cloudId}` : `sub-payment-${latestRoot.id ?? m.id}`);
+        activeSubscriptionId = subId;
+
+        const linkedPayments = mPayments.filter((p) => {
+          if (p.subscriptionId && p.subscriptionId === subId) return true;
+          if (latestRoot.cloudId && p.cloudId === latestRoot.cloudId) return true;
+          if (latestRoot.id !== undefined && p.id === latestRoot.id) return true;
+          return false;
+        });
+
+        activePlanPriceMAD =
+          typeof latestRoot.planPriceMAD === 'number' && Number.isFinite(latestRoot.planPriceMAD)
+            ? Math.max(0, roundMAD(latestRoot.planPriceMAD))
+            : Math.max(0, roundMAD(latestRoot.amountMAD || 0));
+
+        activeAmountPaidMAD = roundMAD(
+          linkedPayments.reduce((sum, p) => sum + Math.max(0, Number(p.amountMAD || 0)), 0)
+        );
+        balanceDueMAD = Math.max(0, roundMAD(activePlanPriceMAD - activeAmountPaidMAD));
+        paymentStatus = derivePaymentStatus(activePlanPriceMAD, activeAmountPaidMAD);
+      } else if (typeof m.balanceDue === 'number' && m.balanceDue > 0 && typeof m.planPrice === 'number') {
+        activeSubscriptionId = m.activeSubscriptionId ?? null;
+        activePlanPriceMAD = Math.max(0, roundMAD(m.planPrice));
+        activeAmountPaidMAD = Math.max(0, roundMAD(m.amountPaid ?? 0));
+        balanceDueMAD = Math.max(0, roundMAD(m.balanceDue));
+        paymentStatus = m.paymentStatus ?? derivePaymentStatus(activePlanPriceMAD, activeAmountPaidMAD);
+      }
+
       const { status, daysRemaining } = computeMemberStatus(latestPayment?.endDate);
-      const totalPaymentsMAD = mPayments.reduce((sum, p) => sum + Number(p.amountMAD || 0), 0);
+      const totalPaymentsMAD = roundMAD(
+        mPayments.reduce((sum, p) => sum + Math.max(0, Number(p.amountMAD || 0)), 0)
+      );
 
       const mCheckins = checkinsByMember.get(m.id) ?? [];
       const sortedCheckins = [...mCheckins].sort((a, b) =>
@@ -291,6 +356,11 @@ export function buildMemberSummaries(
         totalPaymentsMAD,
         checkInCount: mCheckins.length,
         lastCheckInAt: sortedCheckins[0]?.checkedInAt ?? null,
+        activeSubscriptionId,
+        activePlanPriceMAD,
+        activeAmountPaidMAD,
+        balanceDueMAD,
+        paymentStatus,
       };
     });
 }

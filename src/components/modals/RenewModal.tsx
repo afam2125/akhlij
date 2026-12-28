@@ -17,6 +17,7 @@ import {
   getPriceForDuration,
   getSmartRenewalStartDate,
   getSportDisplayName,
+  roundMAD,
   todayISO,
 } from '@/lib/business-logic';
 import { saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
@@ -27,6 +28,7 @@ import { NativeSelect } from '@/components/ui/select-native';
 import { Drawer } from '@/components/ui/drawer';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { AgeBadge, StatusText } from '@/components/shared/StatusText';
+import { cn } from '@/lib/utils';
 
 interface RenewModalProps {
   open: boolean;
@@ -47,6 +49,7 @@ export const RenewModal: React.FC<RenewModalProps> = ({
   t,
   onRenewed,
 }) => {
+  const isAr = lang === 'ar';
   const availablePlans = useMemo(
     () => sportsPlans.filter((p) => p.isActive || p.id === member?.sportPlanId),
     [sportsPlans, member?.sportPlanId]
@@ -54,8 +57,10 @@ export const RenewModal: React.FC<RenewModalProps> = ({
 
   const [sportPlanId, setSportPlanId] = useState<number>(availablePlans[0]?.id ?? 0);
   const [planDuration, setPlanDuration] = useState<PlanDuration>('monthly');
-  const [amountMAD, setAmountMAD] = useState<string>('150');
-  const [priceOverridden, setPriceOverridden] = useState(false);
+  const [planPriceInput, setPlanPriceInput] = useState<string>('150');
+  const [priceOverrideReason, setPriceOverrideReason] = useState<string>('');
+  const [paidNowInput, setPaidNowInput] = useState<string>('150');
+  const [paidNowTouched, setPaidNowTouched] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [startDate, setStartDate] = useState(todayISO());
   const [notes, setNotes] = useState('');
@@ -71,10 +76,13 @@ export const RenewModal: React.FC<RenewModalProps> = ({
       availablePlans.find((p) => p.id === (member.latestPayment?.sportPlanId ?? member.sportPlanId)) ??
       availablePlans[0] ??
       null;
+    const defaultPrice = String(getPriceForDuration(defaultPlan, 'monthly'));
     setSportPlanId(defaultPlan?.id ?? member.sportPlanId);
     setPlanDuration('monthly');
-    setAmountMAD(String(getPriceForDuration(defaultPlan, 'monthly')));
-    setPriceOverridden(false);
+    setPlanPriceInput(defaultPrice);
+    setPriceOverrideReason('');
+    setPaidNowInput(defaultPrice);
+    setPaidNowTouched(false);
     setPaymentMethod('cash');
     setStartDate(getSmartRenewalStartDate(member.latestPayment?.endDate));
     setNotes('');
@@ -88,37 +96,117 @@ export const RenewModal: React.FC<RenewModalProps> = ({
 
   if (!member) return null;
 
-  const officialPrice = getPriceForDuration(selectedPlan, planDuration);
+  const officialPrice = roundMAD(getPriceForDuration(selectedPlan, planDuration));
+  const effectivePlanPrice = Math.max(
+    0,
+    Number.isFinite(Number(planPriceInput)) ? roundMAD(Number(planPriceInput)) : 0
+  );
+  const priceOverridden = effectivePlanPrice !== officialPrice;
+  const paidNowNum = Number(paidNowInput);
+  const safePaidNow = Number.isFinite(paidNowNum) ? roundMAD(paidNowNum) : 0;
+  const remainingDue = Math.max(0, roundMAD(effectivePlanPrice - Math.max(0, safePaidNow)));
+  const isPartialOrUnpaid = remainingDue > 0;
   const endDate = calculateEndDate(startDate, planDuration);
+
+  const applyPlanPrice = (price: number) => {
+    const str = String(roundMAD(price));
+    setPlanPriceInput(str);
+    setPriceOverrideReason('');
+    setPaidNowInput(str);
+    setPaidNowTouched(false);
+  };
 
   const handlePlanChange = (nextPlanId: number) => {
     setSportPlanId(nextPlanId);
     const plan = availablePlans.find((p) => p.id === nextPlanId);
-    setAmountMAD(String(getPriceForDuration(plan, planDuration)));
-    setPriceOverridden(false);
+    applyPlanPrice(getPriceForDuration(plan, planDuration));
   };
 
   const handleDurationChange = (nextDur: PlanDuration) => {
     setPlanDuration(nextDur);
-    setAmountMAD(String(getPriceForDuration(selectedPlan, nextDur)));
-    setPriceOverridden(false);
+    applyPlanPrice(getPriceForDuration(selectedPlan, nextDur));
   };
+
+  const handlePlanPriceChange = (val: string) => {
+    setPlanPriceInput(val);
+    const nextPrice = Number(val);
+    if (Number.isFinite(nextPrice) && nextPrice >= 0 && !paidNowTouched) {
+      setPaidNowInput(String(roundMAD(nextPrice)));
+    }
+  };
+
+  const quickPaidChips = [
+    { label: '0 DH', value: 0 },
+    { label: '50%', value: Math.round(effectivePlanPrice * 0.5) },
+    { label: '100%', value: effectivePlanPrice },
+  ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPlanPrice = Number(planPriceInput);
+    const parsedPaid = Number(paidNowInput);
+
+    if (!Number.isFinite(parsedPlanPrice) || parsedPlanPrice < 0) {
+      toast.error(isAr ? 'ثمن الاشتراك غير صالح' : 'Prix de l’abonnement invalide');
+      return;
+    }
+    if (!Number.isFinite(parsedPaid) || parsedPaid < 0) {
+      toast.error(
+        isAr ? 'المبلغ المدفوع لا يمكن أن يكون سالباً' : 'Le montant payé ne peut pas être négatif'
+      );
+      return;
+    }
+    if (roundMAD(parsedPaid) > roundMAD(parsedPlanPrice)) {
+      toast.error(
+        isAr
+          ? `المبلغ المدفوع لا يمكن أن يتجاوز ثمن الاشتراك (${roundMAD(parsedPlanPrice)} DH)`
+          : `Le montant payé ne peut pas dépasser le prix convenu (${roundMAD(parsedPlanPrice)} DH)`
+      );
+      return;
+    }
+    if (roundMAD(parsedPlanPrice) !== officialPrice && !priceOverrideReason.trim()) {
+      toast.error(
+        isAr
+          ? 'يرجى كتابة سبب تعديل الثمن الرسمي للاشتراك'
+          : 'Veuillez indiquer le motif de modification du tarif'
+      );
+      return;
+    }
+    if (roundMAD(parsedPaid) < roundMAD(parsedPlanPrice) && !notes.trim()) {
+      toast.error(
+        isAr
+          ? 'يرجى كتابة ملاحظة أو سبب عند الدفع الجزئي أو غير المدفوع'
+          : 'Une note/motif est obligatoire en cas de paiement partiel ou non payé'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const finalPlanId = selectedPlan?.id ?? member.sportPlanId;
+      const finalPlanPrice = roundMAD(parsedPlanPrice);
+      const finalPaid = roundMAD(parsedPaid);
+      const paymentId = Date.now();
+      const paymentCloudId = `payment-${paymentId}`;
+      const subscriptionId = `sub-${member.id}-${paymentId}`;
+
       const payment: Payment = {
+        id: paymentId,
+        cloudId: paymentCloudId,
         memberId: member.id,
         sportPlanId: finalPlanId,
         planDuration,
-        amountMAD: Math.max(0, Number(amountMAD) || 0),
+        amountMAD: finalPaid,
         paymentMethod,
         startDate,
         endDate,
         paidAt: new Date().toISOString(),
         notes: notes.trim() || undefined,
+        paymentType: finalPaid >= finalPlanPrice ? 'FULL' : 'PARTIAL',
+        subscriptionId,
+        planPriceMAD: finalPlanPrice,
+        standardPlanPriceMAD: officialPrice,
+        priceOverrideReason: priceOverridden ? priceOverrideReason.trim() : undefined,
         isDemo,
         demoBatch: isDemo ? member.demoBatch || `manual-${todayISO()}` : null,
       };
@@ -129,8 +217,14 @@ export const RenewModal: React.FC<RenewModalProps> = ({
       });
       await onRenewed?.(savedPayment, member);
       onOpenChange(false);
-    } catch {
-      toast.error(lang === 'ar' ? 'حدث خطأ أثناء تجديد الاشتراك' : 'Erreur lors du renouvellement');
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'حدث خطأ أثناء تجديد الاشتراك'
+            : 'Erreur lors du renouvellement'
+      );
     } finally {
       setSaving(false);
     }
@@ -140,7 +234,7 @@ export const RenewModal: React.FC<RenewModalProps> = ({
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
-      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      dir={isAr ? 'rtl' : 'ltr'}
       size="md"
       title={t.renewal.title}
       description={t.renewal.subtitle}
@@ -230,14 +324,13 @@ export const RenewModal: React.FC<RenewModalProps> = ({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-1">
-                <Label htmlFor="renew-amount">{t.renewal.amountLabel}</Label>
+                <Label htmlFor="renew-plan-price">
+                  {isAr ? 'ثمن الاشتراك (DH)' : 'Tarif abonnement (DH)'}
+                </Label>
                 {priceOverridden && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setAmountMAD(String(officialPrice));
-                      setPriceOverridden(false);
-                    }}
+                    onClick={() => applyPlanPrice(officialPrice)}
                     className="inline-flex items-center gap-0.5 text-xs font-bold text-[var(--accent-cyan)] hover:underline cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -246,19 +339,96 @@ export const RenewModal: React.FC<RenewModalProps> = ({
                 )}
               </div>
               <Input
-                id="renew-amount"
+                id="renew-plan-price"
                 type="number"
                 min="0"
-                step="1"
+                step="any"
                 dir="ltr"
-                className="font-num tabular-nums text-start text-lg font-extrabold"
-                value={amountMAD}
+                className="font-num tabular-nums text-start text-base font-extrabold"
+                value={planPriceInput}
+                onChange={(e) => handlePlanPriceChange(e.target.value)}
+                required
+              />
+            </div>
+
+            {priceOverridden && (
+              <div className="sm:col-span-2 space-y-1.5">
+                <Label htmlFor="renew-override-reason" className="text-[var(--accent-amber)]">
+                  {isAr
+                    ? 'سبب تعديل الثمن الرسمي *'
+                    : 'Motif de modification du tarif officiel *'}
+                </Label>
+                <Input
+                  id="renew-override-reason"
+                  value={priceOverrideReason}
+                  onChange={(e) => setPriceOverrideReason(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'مثال: تخفيض عائلي أو عرض خاص'
+                      : 'Ex : Remise famille ou offre spéciale'
+                  }
+                  required
+                />
+              </div>
+            )}
+
+            {/* Flexible Paid Now section */}
+            <div className="sm:col-span-2 space-y-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)]/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="renew-paid-now" className="font-extrabold">
+                  {isAr ? 'المبلغ المدفوع الآن (DH)' : 'Montant payé maintenant (DH)'}
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  {quickPaidChips.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => {
+                        setPaidNowInput(String(chip.value));
+                        setPaidNowTouched(true);
+                      }}
+                      className={cn(
+                        'rounded-lg border px-2.5 py-1 text-xs font-extrabold transition-colors cursor-pointer font-num tabular-nums',
+                        roundMAD(safePaidNow) === roundMAD(chip.value)
+                          ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                          : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      )}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Input
+                id="renew-paid-now"
+                type="number"
+                min="0"
+                max={effectivePlanPrice}
+                step="any"
+                dir="ltr"
+                className="font-num tabular-nums text-start text-xl font-extrabold h-12"
+                value={paidNowInput}
                 onChange={(e) => {
-                  setAmountMAD(e.target.value);
-                  setPriceOverridden(Number(e.target.value) !== officialPrice);
+                  setPaidNowInput(e.target.value);
+                  setPaidNowTouched(true);
                 }}
                 required
               />
+              <div
+                className={cn(
+                  'flex items-center justify-between rounded-lg border px-3 py-2 text-xs sm:text-sm font-bold',
+                  remainingDue === 0
+                    ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                    : safePaidNow <= 0
+                      ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+                      : 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                )}
+              >
+                <span>{isAr ? 'الباقي في الذمة' : 'Reste à payer'}</span>
+                <span className="font-num tabular-nums text-sm sm:text-base font-extrabold" dir="ltr">
+                  {Math.round(remainingDue).toLocaleString('en-US')} DH
+                </span>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -296,15 +466,31 @@ export const RenewModal: React.FC<RenewModalProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="renew-notes">
-              {t.common.notes}{' '}
-              <span className="text-[var(--text-muted)]">({t.common.optional})</span>
+            <Label
+              htmlFor="renew-notes"
+              className={isPartialOrUnpaid ? 'text-[var(--accent-rose)] font-bold' : undefined}
+            >
+              {isPartialOrUnpaid
+                ? isAr
+                  ? 'ملاحظة / سبب عدم الدفع الكامل *'
+                  : 'Note / motif du paiement partiel ou différé *'
+                : t.common.notes}{' '}
+              {!isPartialOrUnpaid && (
+                <span className="text-[var(--text-muted)]">({t.common.optional})</span>
+              )}
             </Label>
             <Input
               id="renew-notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={t.renewal.notesPlaceholder}
+              placeholder={
+                isPartialOrUnpaid
+                  ? isAr
+                    ? 'مثال: سيكمل الباقي نهاية الأسبوع'
+                    : 'Ex : Solde prévu en fin de semaine'
+                  : t.renewal.notesPlaceholder
+              }
+              required={isPartialOrUnpaid}
             />
           </div>
 
@@ -316,7 +502,7 @@ export const RenewModal: React.FC<RenewModalProps> = ({
               className="h-4 w-4 rounded accent-[var(--accent-amber)] shrink-0"
             />
             <span>
-              {lang === 'ar'
+              {isAr
                 ? 'عملية تدريبية / تجربة (TEST)'
                 : 'Opération de test / formation (TEST)'}
             </span>

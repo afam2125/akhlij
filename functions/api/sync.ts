@@ -37,6 +37,55 @@ function parseJsonRowsWithDemo<T extends Record<string, unknown>>(rows: unknown)
   return out;
 }
 
+function parseMemberRowsWithMeta(rows: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(rows)) return [];
+  const out: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const rec = row as Record<string, unknown>;
+    const raw = rec.data_json;
+    if (typeof raw !== "string") continue;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const isDemo =
+        rec.is_demo === 1 || rec.is_demo === true || parsed.isDemo === true;
+      const demoBatch =
+        typeof rec.demo_batch === "string"
+          ? rec.demo_batch
+          : typeof parsed.demoBatch === "string"
+            ? parsed.demoBatch
+            : null;
+      const planPrice =
+        rec.plan_price !== undefined && rec.plan_price !== null
+          ? asFiniteNum(rec.plan_price, asFiniteNum(parsed.planPrice, 0))
+          : asFiniteNum(parsed.planPrice, 0);
+      const amountPaid =
+        rec.amount_paid !== undefined && rec.amount_paid !== null
+          ? asFiniteNum(rec.amount_paid, asFiniteNum(parsed.amountPaid, 0))
+          : asFiniteNum(parsed.amountPaid, 0);
+      const balanceDue =
+        rec.balance_due !== undefined && rec.balance_due !== null
+          ? Math.max(0, asFiniteNum(rec.balance_due, asFiniteNum(parsed.balanceDue, 0)))
+          : Math.max(0, asFiniteNum(parsed.balanceDue, 0));
+      const rawStatus = asStr(rec.payment_status || parsed.paymentStatus, "PAID").toUpperCase();
+      const paymentStatus =
+        rawStatus === "UNPAID" || rawStatus === "PARTIAL" ? rawStatus : "PAID";
+      out.push({
+        ...parsed,
+        isDemo,
+        demoBatch,
+        planPrice,
+        amountPaid,
+        balanceDue,
+        paymentStatus,
+      });
+    } catch {
+      // skip malformed row
+    }
+  }
+  return out;
+}
+
 // GET /api/sync — single source of truth from Cloudflare D1 (akhlij-db)
 export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
   const role = resolveAccessRole(request, env);
@@ -75,7 +124,7 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
           .bind(gymId)
           .all(),
         env.DB.prepare(
-          "SELECT data_json, is_demo, demo_batch FROM gym_members WHERE gym_id = ? ORDER BY id ASC"
+          "SELECT data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE gym_id = ? ORDER BY id ASC"
         )
           .bind(gymId)
           .all(),
@@ -109,7 +158,7 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
             })
             .filter(Boolean)
         : [];
-      members = parseJsonRowsWithDemo(membersRes.results);
+      members = parseMemberRowsWithMeta(membersRes.results);
       checkins = parseJsonRowsWithDemo(checkinsRes.results);
 
       if (Array.isArray(metaRes.results)) {
@@ -177,6 +226,8 @@ interface TransactionBody {
   category?: unknown;
   amount?: unknown;
   payment_method?: unknown;
+  payment_type?: unknown;
+  paymentType?: unknown;
   label?: unknown;
   occurred_at?: unknown;
   meta?: unknown;
@@ -184,6 +235,171 @@ interface TransactionBody {
   isDemo?: unknown;
   demo_batch?: unknown;
   demoBatch?: unknown;
+}
+
+type MemberPaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
+type PaymentType = "FULL" | "PARTIAL" | "BALANCE_SETTLEMENT";
+
+function roundMAD(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function derivePaymentStatus(planPrice: number, amountPaid: number): MemberPaymentStatus {
+  const balanceDue = Math.max(0, roundMAD(planPrice - amountPaid));
+  if (planPrice > 0 && amountPaid <= 0) return "UNPAID";
+  if (balanceDue > 0) return "PARTIAL";
+  return "PAID";
+}
+
+interface MemberBalanceSnapshot {
+  subscriptionId: string | null;
+  planPrice: number;
+  amountPaid: number;
+  balanceDue: number;
+  paymentStatus: MemberPaymentStatus;
+}
+
+async function computeMemberBalance(
+  db: D1Database,
+  gymId: string,
+  memberId: number
+): Promise<MemberBalanceSnapshot> {
+  const txRes = await db
+    .prepare(
+      `SELECT t.id, t.amount, t.occurred_at, t.voided_at, t.payment_type, m.data_json AS meta_json
+       FROM transactions t
+       LEFT JOIN gym_payment_meta m ON m.tx_id = t.id AND m.gym_id = t.gym_id
+       WHERE t.gym_id = ? AND lower(t.type) != 'expense' AND t.voided_at IS NULL`
+    )
+    .bind(gymId)
+    .all<{
+      id: string;
+      amount: number;
+      occurred_at: string;
+      voided_at: string | null;
+      payment_type: string | null;
+      meta_json: string | null;
+    }>();
+
+  const rows = Array.isArray(txRes.results) ? txRes.results : [];
+  const memberTxs: Array<{
+    id: string;
+    amount: number;
+    occurredAt: string;
+    paymentType: string;
+    meta: Record<string, unknown>;
+  }> = [];
+
+  for (const r of rows) {
+    if (!r.meta_json) continue;
+    try {
+      const meta = JSON.parse(r.meta_json) as Record<string, unknown>;
+      if (asFiniteNum(meta.memberId, 0) !== memberId) continue;
+      memberTxs.push({
+        id: r.id,
+        amount: Math.max(0, asFiniteNum(r.amount, 0)),
+        occurredAt: asStr(r.occurred_at),
+        paymentType: asStr(r.payment_type || meta.paymentType, "FULL").toUpperCase(),
+        meta,
+      });
+    } catch {
+      // skip invalid JSON
+    }
+  }
+
+  if (memberTxs.length === 0) {
+    return {
+      subscriptionId: null,
+      planPrice: 0,
+      amountPaid: 0,
+      balanceDue: 0,
+      paymentStatus: "PAID",
+    };
+  }
+
+  // Latest active root subscription payment (FULL or PARTIAL)
+  const rootPayments = memberTxs
+    .filter((tx) => tx.paymentType !== "BALANCE_SETTLEMENT")
+    .sort((a, b) => {
+      const endA = asStr(a.meta.endDate);
+      const endB = asStr(b.meta.endDate);
+      if (endB !== endA) return endB.localeCompare(endA);
+      return b.occurredAt.localeCompare(a.occurredAt);
+    });
+
+  const activeRoot = rootPayments[0] ?? memberTxs[0];
+  const subId = asStr(activeRoot.meta.subscriptionId).trim() || activeRoot.id;
+  const planPrice = roundMAD(
+    Math.max(0, asFiniteNum(activeRoot.meta.planPriceMAD, activeRoot.amount))
+  );
+
+  // Sum all non-voided transactions belonging to this active subscription
+  const linkedSum = memberTxs
+    .filter((tx) => {
+      const txSubId = asStr(tx.meta.subscriptionId).trim() || tx.id;
+      return txSubId === subId;
+    })
+    .reduce((sum, tx) => sum + tx.amount, 0);
+
+  const amountPaid = roundMAD(linkedSum);
+  const balanceDue = Math.max(0, roundMAD(planPrice - amountPaid));
+  const paymentStatus = derivePaymentStatus(planPrice, amountPaid);
+
+  return {
+    subscriptionId: subId,
+    planPrice,
+    amountPaid,
+    balanceDue,
+    paymentStatus,
+  };
+}
+
+async function recomputeAndPersistMemberBalance(
+  db: D1Database,
+  gymId: string,
+  memberId: number
+): Promise<MemberBalanceSnapshot | null> {
+  if (!Number.isSafeInteger(memberId) || memberId <= 0) return null;
+  const row = await db
+    .prepare("SELECT data_json FROM gym_members WHERE id = ? AND gym_id = ?")
+    .bind(memberId, gymId)
+    .first<{ data_json: string }>();
+  if (!row) return null;
+
+  const snap = await computeMemberBalance(db, gymId, memberId);
+  let nextJson = row.data_json;
+  try {
+    const parsed = JSON.parse(row.data_json) as Record<string, unknown>;
+    nextJson = JSON.stringify({
+      ...parsed,
+      planPrice: snap.planPrice,
+      amountPaid: snap.amountPaid,
+      balanceDue: snap.balanceDue,
+      paymentStatus: snap.paymentStatus,
+      activeSubscriptionId: snap.subscriptionId,
+    });
+  } catch {
+    // keep existing JSON
+  }
+
+  await db
+    .prepare(
+      `UPDATE gym_members
+       SET plan_price = ?, amount_paid = ?, balance_due = ?, payment_status = ?, data_json = ?, updated_at = datetime('now')
+       WHERE id = ? AND gym_id = ?`
+    )
+    .bind(
+      snap.planPrice,
+      snap.amountPaid,
+      snap.balanceDue,
+      snap.paymentStatus,
+      nextJson,
+      memberId,
+      gymId
+    )
+    .run();
+
+  return snap;
 }
 
 async function memberExists(db: D1Database, gymId: string, memberId: number): Promise<boolean> {
@@ -286,33 +502,31 @@ async function upsertCloseout(
   };
 }
 
+interface UpsertTransactionResult {
+  status: number;
+  error?: string;
+  record?: unknown;
+  existed?: boolean;
+  auditEvents?: Array<{
+    action: string;
+    entityType: string;
+    entityId: string;
+    isDemo: 0 | 1;
+    summary: Record<string, unknown>;
+  }>;
+}
+
 async function upsertTransaction(
   db: D1Database,
   gymId: string,
   t: TransactionBody
-): Promise<{ status: number; error?: string; record?: unknown; existed?: boolean }> {
+): Promise<UpsertTransactionResult> {
   const rawType = asStr(t.type).toLowerCase();
   const type: "payment" | "expense" = rawType === "expense" ? "expense" : "payment";
   const id = asStr(t.id).trim() || `${type}-${Date.now()}`;
-  const amount = asFiniteNum(t.amount, NaN);
+  const amount = roundMAD(asFiniteNum(t.amount, NaN));
   if (!Number.isFinite(amount) || amount < 0) {
-    return { status: 400, error: "Invalid transaction amount" };
-  }
-
-  // Referential integrity check for member payments
-  let memberIdForMeta = 0;
-  if (type === "payment" && t.meta && typeof t.meta === "object") {
-    const meta = t.meta as Record<string, unknown>;
-    memberIdForMeta = asFiniteNum(meta.memberId, 0);
-    if (memberIdForMeta > 0) {
-      const exists = await memberExists(db, gymId, memberIdForMeta);
-      if (!exists) {
-        return {
-          status: 400,
-          error: "Referenced member does not exist",
-        };
-      }
-    }
+    return { status: 400, error: "Invalid transaction amount (cannot be negative)" };
   }
 
   const existing = await db
@@ -336,27 +550,231 @@ async function upsertTransaction(
     ? asStr(t.demo_batch ?? t.demoBatch, "manual").trim().slice(0, 80) || "manual"
     : null;
 
+  let paymentType: PaymentType = "FULL";
+  let metaToStore: Record<string, unknown> | null = null;
+  let memberIdForMeta = 0;
+  let beforeSnap: MemberBalanceSnapshot | null = null;
+  let planPriceForAudit = amount;
+  let standardPriceForAudit = amount;
+  let priceOverrideReason = "";
+  let noteForAudit = "";
+  let subscriptionIdForAudit = "";
+
+  if (type === "payment" && t.meta && typeof t.meta === "object") {
+    const meta = { ...(t.meta as Record<string, unknown>) };
+    memberIdForMeta = asFiniteNum(meta.memberId, 0);
+    if (memberIdForMeta > 0) {
+      const exists = await memberExists(db, gymId, memberIdForMeta);
+      if (!exists) {
+        return {
+          status: 400,
+          error: "Referenced member does not exist",
+        };
+      }
+      beforeSnap = await computeMemberBalance(db, gymId, memberIdForMeta);
+    }
+
+    const rawPaymentType = asStr(t.payment_type ?? t.paymentType ?? meta.paymentType, "").toUpperCase();
+    noteForAudit = asStr(meta.notes).trim().slice(0, 300);
+    priceOverrideReason = asStr(meta.priceOverrideReason).trim().slice(0, 300);
+
+    if (rawPaymentType === "BALANCE_SETTLEMENT") {
+      paymentType = "BALANCE_SETTLEMENT";
+      if (memberIdForMeta <= 0 || !beforeSnap) {
+        return { status: 400, error: "Member required for balance settlement" };
+      }
+      if (amount <= 0) {
+        return { status: 400, error: "Installment amount must be greater than 0" };
+      }
+      if (beforeSnap.balanceDue <= 0) {
+        return { status: 400, error: "This subscription has no remaining balance due" };
+      }
+      if (amount > beforeSnap.balanceDue + 0.001) {
+        return {
+          status: 400,
+          error: `Amount exceeds remaining balance due (${beforeSnap.balanceDue} MAD)`,
+        };
+      }
+      subscriptionIdForAudit =
+        asStr(meta.subscriptionId).trim() || beforeSnap.subscriptionId || id;
+      planPriceForAudit = beforeSnap.planPrice;
+      standardPriceForAudit = beforeSnap.planPrice;
+      meta.paymentType = paymentType;
+      meta.subscriptionId = subscriptionIdForAudit;
+      meta.planPriceMAD = beforeSnap.planPrice;
+    } else {
+      const rawPlanPrice = meta.planPriceMAD;
+      const planPrice =
+        rawPlanPrice !== undefined && rawPlanPrice !== null && rawPlanPrice !== ""
+          ? roundMAD(asFiniteNum(rawPlanPrice, NaN))
+          : amount;
+      if (!Number.isFinite(planPrice) || planPrice < 0) {
+        return { status: 400, error: "Invalid plan price" };
+      }
+      if (amount > planPrice + 0.001) {
+        return {
+          status: 400,
+          error: `Paid amount cannot exceed subscription price (${planPrice} MAD)`,
+        };
+      }
+      const rawStd = meta.standardPlanPriceMAD;
+      const standardPrice =
+        rawStd !== undefined && rawStd !== null && rawStd !== ""
+          ? roundMAD(asFiniteNum(rawStd, planPrice))
+          : planPrice;
+
+      if (Math.abs(planPrice - standardPrice) > 0.001 && !priceOverrideReason) {
+        return {
+          status: 400,
+          error: "A reason is required when overriding the standard plan price",
+        };
+      }
+      if (amount < planPrice - 0.001 && !noteForAudit) {
+        return {
+          status: 400,
+          error: "A note/reason is required when paying less than the full plan price",
+        };
+      }
+
+      paymentType = amount < planPrice - 0.001 ? "PARTIAL" : "FULL";
+      subscriptionIdForAudit = asStr(meta.subscriptionId).trim() || `sub-${id}`;
+      planPriceForAudit = planPrice;
+      standardPriceForAudit = standardPrice;
+      meta.paymentType = paymentType;
+      meta.subscriptionId = subscriptionIdForAudit;
+      meta.planPriceMAD = planPrice;
+      meta.standardPlanPriceMAD = standardPrice;
+      if (priceOverrideReason) meta.priceOverrideReason = priceOverrideReason;
+    }
+    metaToStore = meta;
+  } else if (type === "expense") {
+    paymentType = "FULL";
+  }
+
   await db
     .prepare(
       `INSERT OR REPLACE INTO transactions
-       (id, gym_id, type, category, amount, payment_method, label, occurred_at, is_demo, demo_batch, voided_at, voided_by_role, void_reason, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, datetime('now'))`
+       (id, gym_id, type, category, amount, payment_method, payment_type, label, occurred_at, is_demo, demo_batch, voided_at, voided_by_role, void_reason, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, datetime('now'))`
     )
-    .bind(id, gymId, type, category, amount, paymentMethod, label, occurredAt, isDemo, demoBatch)
+    .bind(
+      id,
+      gymId,
+      type,
+      category,
+      amount,
+      paymentMethod,
+      paymentType,
+      label,
+      occurredAt,
+      isDemo,
+      demoBatch
+    )
     .run();
 
-  if (t.meta && typeof t.meta === "object") {
+  if (metaToStore) {
     try {
       await db
         .prepare(
           `INSERT OR REPLACE INTO gym_payment_meta (tx_id, gym_id, data_json, updated_at)
            VALUES (?, ?, ?, datetime('now'))`
         )
-        .bind(id, gymId, JSON.stringify(t.meta))
+        .bind(id, gymId, JSON.stringify(metaToStore))
         .run();
     } catch {
       // non-fatal aux meta write
     }
+  }
+
+  const afterSnap =
+    memberIdForMeta > 0
+      ? await recomputeAndPersistMemberBalance(db, gymId, memberIdForMeta)
+      : null;
+
+  const auditEvents: UpsertTransactionResult["auditEvents"] = [];
+  if (type === "payment") {
+    if (paymentType === "BALANCE_SETTLEMENT") {
+      auditEvents.push({
+        action: "balance_settlement",
+        entityType: "payment",
+        entityId: id,
+        isDemo,
+        summary: {
+          memberId: memberIdForMeta,
+          subscriptionId: subscriptionIdForAudit,
+          amount,
+          planPrice: planPriceForAudit,
+          beforePaid: beforeSnap?.amountPaid ?? 0,
+          afterPaid: afterSnap?.amountPaid ?? amount,
+          beforeBalance: beforeSnap?.balanceDue ?? 0,
+          afterBalance: afterSnap?.balanceDue ?? 0,
+          paymentStatus: afterSnap?.paymentStatus ?? "PAID",
+          payment_method: paymentMethod,
+          note: noteForAudit,
+        },
+      });
+    } else {
+      const isUnpaid = planPriceForAudit > 0 && amount <= 0;
+      const isPartial = amount > 0 && amount < planPriceForAudit - 0.001;
+      const mainAction = isUnpaid
+        ? "unpaid"
+        : isPartial
+          ? "partial"
+          : existing
+            ? "update"
+            : "create";
+      auditEvents.push({
+        action: mainAction,
+        entityType: "payment",
+        entityId: id,
+        isDemo,
+        summary: {
+          memberId: memberIdForMeta,
+          subscriptionId: subscriptionIdForAudit,
+          amount,
+          planPrice: planPriceForAudit,
+          beforePaid: beforeSnap?.amountPaid ?? 0,
+          afterPaid: afterSnap?.amountPaid ?? amount,
+          beforeBalance: beforeSnap?.balanceDue ?? 0,
+          afterBalance: afterSnap?.balanceDue ?? Math.max(0, planPriceForAudit - amount),
+          paymentStatus:
+            afterSnap?.paymentStatus ?? derivePaymentStatus(planPriceForAudit, amount),
+          payment_method: paymentMethod,
+          note: noteForAudit,
+          label,
+        },
+      });
+
+      if (Math.abs(planPriceForAudit - standardPriceForAudit) > 0.001) {
+        auditEvents.push({
+          action: "price_override",
+          entityType: "payment",
+          entityId: id,
+          isDemo,
+          summary: {
+            memberId: memberIdForMeta,
+            subscriptionId: subscriptionIdForAudit,
+            standardPlanPrice: standardPriceForAudit,
+            planPrice: planPriceForAudit,
+            difference: roundMAD(planPriceForAudit - standardPriceForAudit),
+            reason: priceOverrideReason,
+          },
+        });
+      }
+    }
+  } else {
+    auditEvents.push({
+      action: existing ? "update" : "create",
+      entityType: "expense",
+      entityId: id,
+      isDemo,
+      summary: {
+        amount,
+        category,
+        payment_method: paymentMethod,
+        label,
+      },
+    });
   }
 
   const saved = await db
@@ -367,6 +785,7 @@ async function upsertTransaction(
   return {
     status: 200,
     existed: Boolean(existing),
+    auditEvents,
     record: saved ?? {
       id,
       gym_id: gymId,
@@ -374,6 +793,7 @@ async function upsertTransaction(
       category,
       amount,
       payment_method: paymentMethod,
+      payment_type: paymentType,
       label,
       occurred_at: occurredAt,
       is_demo: isDemo,
@@ -473,6 +893,25 @@ async function handleSoftVoid(
       )
       .bind(role, reason, id, gymId)
       .run();
+
+    // Automatically recalculate member's balance if the voided row was a member payment
+    if (asStr(existing.type).toLowerCase() !== "expense") {
+      try {
+        const metaRow = await db
+          .prepare("SELECT data_json FROM gym_payment_meta WHERE tx_id = ? AND gym_id = ?")
+          .bind(id, gymId)
+          .first<{ data_json: string }>();
+        if (metaRow?.data_json) {
+          const meta = JSON.parse(metaRow.data_json) as Record<string, unknown>;
+          const mId = asFiniteNum(meta.memberId, 0);
+          if (mId > 0) {
+            await recomputeAndPersistMemberBalance(db, gymId, mId);
+          }
+        }
+      } catch {
+        // non-fatal balance recompute
+      }
+    }
 
     await appendAuditLog(db, request, {
       actorRole: role,
@@ -612,19 +1051,16 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
         return json({ ok: false, error: result.error }, result.status);
       }
       const rec = result.record as Record<string, unknown>;
-      await appendAuditLog(env.DB, request, {
-        actorRole: role,
-        action: result.existed ? "update" : "create",
-        entityType: asStr(rec.type, "transaction"),
-        entityId: asStr(rec.id),
-        isDemo: asBoolInt(rec.is_demo),
-        summary: {
-          amount: rec.amount,
-          category: rec.category,
-          payment_method: rec.payment_method,
-          label: rec.label,
-        },
-      });
+      for (const evt of result.auditEvents ?? []) {
+        await appendAuditLog(env.DB, request, {
+          actorRole: role,
+          action: evt.action,
+          entityType: evt.entityType,
+          entityId: evt.entityId,
+          isDemo: evt.isDemo,
+          summary: evt.summary,
+        });
+      }
       return json({ ok: true, record: rec, transaction: rec });
     }
 
@@ -639,17 +1075,47 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
       const demoBatch = isDemo
         ? asStr(rec.demoBatch ?? rec.demo_batch, "manual").trim().slice(0, 80) || "manual"
         : null;
-      const saved = { ...rec, id, isDemo: Boolean(isDemo), demoBatch };
 
       const existing = await env.DB.prepare(
-        "SELECT id FROM gym_members WHERE id = ? AND gym_id = ?"
+        "SELECT id, plan_price, amount_paid, balance_due, payment_status FROM gym_members WHERE id = ? AND gym_id = ?"
       )
         .bind(id, gymId)
-        .first<{ id: number }>();
+        .first<{
+          id: number;
+          plan_price: number;
+          amount_paid: number;
+          balance_due: number;
+          payment_status: string;
+        }>();
+
+      const planPrice = existing
+        ? asFiniteNum(existing.plan_price, 0)
+        : asFiniteNum(rec.planPrice, 0);
+      const amountPaid = existing
+        ? asFiniteNum(existing.amount_paid, 0)
+        : asFiniteNum(rec.amountPaid, 0);
+      const balanceDue = existing
+        ? Math.max(0, asFiniteNum(existing.balance_due, 0))
+        : Math.max(0, asFiniteNum(rec.balanceDue, 0));
+      const paymentStatus = existing
+        ? asStr(existing.payment_status, "PAID")
+        : asStr(rec.paymentStatus, "PAID");
+
+      const saved = {
+        ...rec,
+        id,
+        isDemo: Boolean(isDemo),
+        demoBatch,
+        planPrice,
+        amountPaid,
+        balanceDue,
+        paymentStatus,
+      };
 
       await env.DB.prepare(
-        `INSERT OR REPLACE INTO gym_members (id, gym_id, member_code, data_json, is_demo, demo_batch, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+        `INSERT OR REPLACE INTO gym_members
+         (id, gym_id, member_code, data_json, is_demo, demo_batch, plan_price, amount_paid, balance_due, payment_status, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
       )
         .bind(
           id,
@@ -657,7 +1123,11 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
           asStr(rec.memberCode, `AKH-${id}`),
           JSON.stringify(saved),
           isDemo,
-          demoBatch
+          demoBatch,
+          planPrice,
+          amountPaid,
+          balanceDue,
+          paymentStatus
         )
         .run();
 

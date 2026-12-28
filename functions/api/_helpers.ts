@@ -128,6 +128,10 @@ export async function ensureSchema(db: D1Database): Promise<void> {
     await Promise.all([
       ensureColumn(db, "gym_members", "is_demo", "INTEGER NOT NULL DEFAULT 0"),
       ensureColumn(db, "gym_members", "demo_batch", "TEXT"),
+      ensureColumn(db, "gym_members", "plan_price", "REAL NOT NULL DEFAULT 0"),
+      ensureColumn(db, "gym_members", "amount_paid", "REAL NOT NULL DEFAULT 0"),
+      ensureColumn(db, "gym_members", "balance_due", "REAL NOT NULL DEFAULT 0"),
+      ensureColumn(db, "gym_members", "payment_status", "TEXT NOT NULL DEFAULT 'PAID'"),
       ensureColumn(db, "gym_checkins", "is_demo", "INTEGER NOT NULL DEFAULT 0"),
       ensureColumn(db, "gym_checkins", "demo_batch", "TEXT"),
       ensureColumn(db, "transactions", "is_demo", "INTEGER NOT NULL DEFAULT 0"),
@@ -135,6 +139,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       ensureColumn(db, "transactions", "voided_at", "TEXT"),
       ensureColumn(db, "transactions", "voided_by_role", "TEXT"),
       ensureColumn(db, "transactions", "void_reason", "TEXT"),
+      ensureColumn(db, "transactions", "payment_type", "TEXT NOT NULL DEFAULT 'FULL'"),
       ensureColumn(db, "closeouts", "is_demo", "INTEGER NOT NULL DEFAULT 0"),
       ensureColumn(db, "closeouts", "demo_batch", "TEXT"),
       ensureColumn(db, "closeouts", "voided_at", "TEXT"),

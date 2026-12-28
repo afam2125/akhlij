@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
+  Banknote,
   Calculator,
   Check,
   CheckCircle2,
@@ -46,6 +47,7 @@ import {
   getSportDisplayName,
   isToday,
   normalizePhoneForCompare,
+  roundMAD,
   todayISO,
 } from '@/lib/business-logic';
 import { saveCheckInWithGuardToD1 } from '@/lib/d1-api';
@@ -53,7 +55,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { AgeBadge, SportBadge, StatusText } from '@/components/shared/StatusText';
+import {
+  AgeBadge,
+  PaymentStatusBadge,
+  SportBadge,
+  StatusText,
+} from '@/components/shared/StatusText';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { cn } from '@/lib/utils';
 
@@ -72,6 +79,7 @@ interface DashboardViewProps {
   onOpenExpense: () => void;
   onOpenCloseout: () => void;
   onRenew: (member: MemberWithSummary) => void;
+  onCollectPayment?: (member: MemberWithSummary) => void;
   onOpenMemberDetail: (member: MemberWithSummary) => void;
   onNavigateCheckIn: () => void;
   onNavigateMembers: (preset?: MemberFilterPreset) => void;
@@ -93,11 +101,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenExpense,
   onOpenCloseout,
   onRenew,
+  onCollectPayment,
   onOpenMemberDetail,
   onNavigateCheckIn,
   onNavigateMembers,
   onDataChanged,
 }) => {
+  const isAr = lang === 'ar';
   const [feedQuery, setFeedQuery] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [flashedIds, setFlashedIds] = useState<Record<number, boolean>>({});
@@ -109,6 +119,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     () => members.filter((m) => m.computedStatus === 'active').length,
     [members]
   );
+
+  const unpaidSummary = useMemo(() => {
+    const debtors = members.filter((m) => m.balanceDueMAD > 0);
+    const totalDue = roundMAD(debtors.reduce((sum, m) => sum + m.balanceDueMAD, 0));
+    return { count: debtors.length, totalDue };
+  }, [members]);
 
   const paidMembershipsTodayMAD = useMemo(
     () =>
@@ -266,12 +282,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           });
         }
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : (lang === 'ar' ? 'خطأ في الحفظ' : 'Erreur serveur'));
+        toast.error(err instanceof Error ? err.message : (isAr ? 'خطأ في الحفظ' : 'Erreur serveur'));
       } finally {
         setBusyId(null);
       }
     },
-    [readOnly, lang, t, checkins, onDataChanged]
+    [readOnly, lang, isAr, t, checkins, onDataChanged]
   );
 
   const currencyLabel = t.common.currency;
@@ -364,7 +380,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-muted)] truncate">
                 {readOnly
-                  ? (lang === 'ar' ? 'الرصيد المتوقع بالصندوق' : 'Solde théorique de caisse')
+                  ? (isAr ? 'الرصيد المتوقع بالصندوق' : 'Solde théorique de caisse')
                   : t.dashboard.kpiDrawerHint}
               </p>
             </button>
@@ -440,6 +456,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </button>
           </div>
+
+          {/* Unpaid Balances Callout (strictly separate from real cash totals) */}
+          {unpaidSummary.count > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigateMembers('unpaid_balance')}
+              className="inline-flex items-center gap-2 self-start rounded-full border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[var(--accent-amber)] hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              <Banknote className="h-4 w-4 shrink-0" />
+              <span>
+                {isAr
+                  ? `مستحقات غير مدفوعة (خارج الصندوق): ${unpaidSummary.count} منخرط`
+                  : `Reste à recouvrer (hors caisse) : ${unpaidSummary.count} adhérent(s)`}
+              </span>
+              <span dir="ltr" className="font-num tabular-nums font-extrabold">
+                · {Math.round(unpaidSummary.totalDue).toLocaleString('en-US')} DH
+              </span>
+            </button>
+          )}
 
           {/* Instant 48px Command Action Bar (Gerant only) */}
           {!readOnly && (
@@ -564,6 +599,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               </span>
                             )}
                             <StatusText status={member.computedStatus} t={t} pill />
+                            <PaymentStatusBadge
+                              status={member.paymentStatus}
+                              balanceDueMAD={member.balanceDueMAD}
+                              lang={lang}
+                            />
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
                             <SportBadge
@@ -590,6 +630,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </button>
 
                       <div className="flex items-center gap-2 shrink-0 sm:ms-3">
+                        {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onCollectPayment(member)}
+                            className="h-12 px-3 rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80 font-extrabold text-xs"
+                          >
+                            <Banknote className="h-4 w-4" />
+                            <span>{isAr ? 'تحصيل' : 'Encaisser'}</span>
+                          </Button>
+                        )}
                         {showWA && (
                           <Button
                             variant="whatsapp"
@@ -728,11 +779,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           size="sm"
                         />
                         <div className="min-w-0 space-y-1">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <p className="text-[15px] font-bold text-[var(--text-primary)] truncate">
                               {member.fullName}
                             </p>
                             <AgeBadge ageGroup={member.ageGroup} t={t} />
+                            <PaymentStatusBadge
+                              status={member.paymentStatus}
+                              balanceDueMAD={member.balanceDueMAD}
+                              lang={lang}
+                            />
                           </div>
                           <p className="font-num tabular-nums text-xs sm:text-sm truncate">
                             <span
@@ -754,6 +810,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </button>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
+                          <Button
+                            size="icon"
+                            variant="outline"
+                            onClick={() => onCollectPayment(member)}
+                            title={isAr ? 'تحصيل دفعة' : 'Encaisser'}
+                            aria-label={isAr ? 'تحصيل دفعة' : 'Encaisser'}
+                            className="h-11 w-11 rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80"
+                          >
+                            <Banknote className="h-4.5 w-4.5" />
+                          </Button>
+                        )}
                         <Button
                           variant="whatsapp"
                           size="icon"
@@ -795,12 +863,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <Card className="overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">
-              {lang === 'ar' ? 'المداخيل حسب الرياضة' : 'Chiffre d’affaires par sport'}
+              {isAr ? 'المداخيل حسب الرياضة' : 'Chiffre d’affaires par sport'}
             </CardTitle>
             <CardDescription>
-              {lang === 'ar'
-                ? 'إجمالي الأداءات المسجلة بالدرهم'
-                : 'Total des paiements enregistrés en MAD'}
+              {isAr
+                ? 'إجمالي الأداءات المقبوضة فعلياً بالدرهم'
+                : 'Total des paiements réellement encaissés en MAD'}
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-1">

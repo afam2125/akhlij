@@ -38,6 +38,7 @@ interface TransactionRow {
   category: string;
   amount: number;
   payment_method: string;
+  payment_type: 'FULL' | 'PARTIAL' | 'BALANCE_SETTLEMENT';
   label: string;
   occurred_at: string;
   is_demo: number;
@@ -167,18 +168,24 @@ function readStore(): StoreShape {
           }))
         : [],
       transactions: Array.isArray(parsed.transactions)
-        ? parsed.transactions.map((t) => ({
-            ...t,
-            is_demo: asBoolInt((t as unknown as Record<string, unknown>).is_demo ?? (t as unknown as Record<string, unknown>).isDemo),
-            demo_batch:
-              typeof t.demo_batch === 'string' ? t.demo_batch : null,
-            voided_at: typeof t.voided_at === 'string' ? t.voided_at : null,
-            voided_by_role:
-              t.voided_by_role === 'owner' || t.voided_by_role === 'gerant'
-                ? t.voided_by_role
-                : null,
-            void_reason: typeof t.void_reason === 'string' ? t.void_reason : null,
-          }))
+        ? parsed.transactions.map((t) => {
+            const rawPT = asStr((t as unknown as Record<string, unknown>).payment_type, 'FULL').toUpperCase();
+            const payment_type: TransactionRow['payment_type'] =
+              rawPT === 'PARTIAL' || rawPT === 'BALANCE_SETTLEMENT' ? rawPT : 'FULL';
+            return {
+              ...t,
+              payment_type,
+              is_demo: asBoolInt((t as unknown as Record<string, unknown>).is_demo ?? (t as unknown as Record<string, unknown>).isDemo),
+              demo_batch:
+                typeof t.demo_batch === 'string' ? t.demo_batch : null,
+              voided_at: typeof t.voided_at === 'string' ? t.voided_at : null,
+              voided_by_role:
+                t.voided_by_role === 'owner' || t.voided_by_role === 'gerant'
+                  ? t.voided_by_role
+                  : null,
+              void_reason: typeof t.void_reason === 'string' ? t.void_reason : null,
+            };
+          })
         : [],
       sportsPlans: Array.isArray(parsed.sportsPlans) ? parsed.sportsPlans : [],
       members: Array.isArray(parsed.members) ? parsed.members : [],
@@ -256,6 +263,104 @@ function memberExists(store: StoreShape, memberId: number): boolean {
   return store.members.some((m) => m.id === memberId);
 }
 
+function roundMAD(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+type MemberPaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+
+function derivePaymentStatus(planPrice: number, amountPaid: number): MemberPaymentStatus {
+  const balanceDue = Math.max(0, roundMAD(planPrice - amountPaid));
+  if (planPrice > 0 && amountPaid <= 0) return 'UNPAID';
+  if (balanceDue > 0) return 'PARTIAL';
+  return 'PAID';
+}
+
+interface MemberBalanceSnapshot {
+  subscriptionId: string | null;
+  planPrice: number;
+  amountPaid: number;
+  balanceDue: number;
+  paymentStatus: MemberPaymentStatus;
+}
+
+function computeMemberBalance(store: StoreShape, memberId: number): MemberBalanceSnapshot {
+  const memberTxs: Array<{
+    id: string;
+    amount: number;
+    occurredAt: string;
+    paymentType: string;
+    meta: Record<string, unknown>;
+  }> = [];
+
+  for (const tx of store.transactions) {
+    if (tx.gym_id !== DEFAULT_GYM_ID || tx.type === 'expense' || tx.voided_at) continue;
+    const meta = store.paymentMeta[tx.id];
+    if (!meta || asFiniteNum(meta.memberId, 0) !== memberId) continue;
+    memberTxs.push({
+      id: tx.id,
+      amount: Math.max(0, asFiniteNum(tx.amount, 0)),
+      occurredAt: tx.occurred_at,
+      paymentType: asStr(tx.payment_type || meta.paymentType, 'FULL').toUpperCase(),
+      meta,
+    });
+  }
+
+  if (memberTxs.length === 0) {
+    return {
+      subscriptionId: null,
+      planPrice: 0,
+      amountPaid: 0,
+      balanceDue: 0,
+      paymentStatus: 'PAID',
+    };
+  }
+
+  const rootPayments = memberTxs
+    .filter((tx) => tx.paymentType !== 'BALANCE_SETTLEMENT')
+    .sort((a, b) => {
+      const endA = asStr(a.meta.endDate);
+      const endB = asStr(b.meta.endDate);
+      if (endB !== endA) return endB.localeCompare(endA);
+      return b.occurredAt.localeCompare(a.occurredAt);
+    });
+
+  const activeRoot = rootPayments[0] ?? memberTxs[0];
+  const subId = asStr(activeRoot.meta.subscriptionId).trim() || activeRoot.id;
+  const planPrice = roundMAD(
+    Math.max(0, asFiniteNum(activeRoot.meta.planPriceMAD, activeRoot.amount))
+  );
+
+  const linkedSum = memberTxs
+    .filter((tx) => (asStr(tx.meta.subscriptionId).trim() || tx.id) === subId)
+    .reduce((sum, tx) => sum + tx.amount, 0);
+
+  const amountPaid = roundMAD(linkedSum);
+  const balanceDue = Math.max(0, roundMAD(planPrice - amountPaid));
+  return {
+    subscriptionId: subId,
+    planPrice,
+    amountPaid,
+    balanceDue,
+    paymentStatus: derivePaymentStatus(planPrice, amountPaid),
+  };
+}
+
+function recomputeAndPersistMemberBalance(
+  store: StoreShape,
+  memberId: number
+): MemberBalanceSnapshot | null {
+  const member = store.members.find((m) => m.id === memberId);
+  if (!member) return null;
+  const snap = computeMemberBalance(store, memberId);
+  member.planPrice = snap.planPrice;
+  member.amountPaid = snap.amountPaid;
+  member.balanceDue = snap.balanceDue;
+  member.paymentStatus = snap.paymentStatus;
+  member.activeSubscriptionId = snap.subscriptionId;
+  return snap;
+}
+
 function upsertCloseout(
   store: StoreShape,
   c: Record<string, unknown>,
@@ -310,24 +415,30 @@ function upsertCloseout(
   return { status: 200, record: saved };
 }
 
+interface AuditEventItem {
+  action: string;
+  entityType: string;
+  entityId: string;
+  isDemo: 0 | 1;
+  summary: Record<string, unknown>;
+}
+
 function upsertTransaction(
   store: StoreShape,
   t: Record<string, unknown>
-): { status: number; error?: string; record?: TransactionRow; existed?: boolean } {
+): {
+  status: number;
+  error?: string;
+  record?: TransactionRow;
+  existed?: boolean;
+  auditEvents?: AuditEventItem[];
+} {
   const rawType = asStr(t.type).toLowerCase();
   const type: 'payment' | 'expense' = rawType === 'expense' ? 'expense' : 'payment';
   const id = asStr(t.id).trim() || `${type}-${Date.now()}`;
-  const amount = asFiniteNum(t.amount, NaN);
+  const amount = roundMAD(asFiniteNum(t.amount, NaN));
   if (!Number.isFinite(amount) || amount < 0) {
-    return { status: 400, error: 'Invalid transaction amount' };
-  }
-
-  if (type === 'payment' && t.meta && typeof t.meta === 'object') {
-    const meta = t.meta as Record<string, unknown>;
-    const memberId = asFiniteNum(meta.memberId, 0);
-    if (memberId > 0 && !memberExists(store, memberId)) {
-      return { status: 400, error: 'Referenced member does not exist' };
-    }
+    return { status: 400, error: 'Invalid transaction amount (cannot be negative)' };
   }
 
   const existing = store.transactions.find((r) => r.id === id && r.gym_id === DEFAULT_GYM_ID);
@@ -339,15 +450,113 @@ function upsertTransaction(
   const demoBatch = isDemo
     ? asStr(t.demo_batch ?? t.demoBatch, 'manual').trim().slice(0, 80) || 'manual'
     : null;
+  const paymentMethod = asStr(t.payment_method, 'cash').slice(0, 40);
+  const category = asStr(t.category, '').slice(0, 120);
+  const label = asStr(t.label, '').slice(0, 300);
+
+  let paymentType: TransactionRow['payment_type'] = 'FULL';
+  let metaToStore: Record<string, unknown> | null = null;
+  let memberIdForMeta = 0;
+  let beforeSnap: MemberBalanceSnapshot | null = null;
+  let planPriceForAudit = amount;
+  let standardPriceForAudit = amount;
+  let priceOverrideReason = '';
+  let noteForAudit = '';
+  let subscriptionIdForAudit = '';
+
+  if (type === 'payment' && t.meta && typeof t.meta === 'object') {
+    const meta = { ...(t.meta as Record<string, unknown>) };
+    memberIdForMeta = asFiniteNum(meta.memberId, 0);
+    if (memberIdForMeta > 0) {
+      if (!memberExists(store, memberIdForMeta)) {
+        return { status: 400, error: 'Referenced member does not exist' };
+      }
+      beforeSnap = computeMemberBalance(store, memberIdForMeta);
+    }
+
+    const rawPT = asStr(t.payment_type ?? t.paymentType ?? meta.paymentType, '').toUpperCase();
+    noteForAudit = asStr(meta.notes).trim().slice(0, 300);
+    priceOverrideReason = asStr(meta.priceOverrideReason).trim().slice(0, 300);
+
+    if (rawPT === 'BALANCE_SETTLEMENT') {
+      paymentType = 'BALANCE_SETTLEMENT';
+      if (memberIdForMeta <= 0 || !beforeSnap) {
+        return { status: 400, error: 'Member required for balance settlement' };
+      }
+      if (amount <= 0) {
+        return { status: 400, error: 'Installment amount must be greater than 0' };
+      }
+      if (beforeSnap.balanceDue <= 0) {
+        return { status: 400, error: 'This subscription has no remaining balance due' };
+      }
+      if (amount > beforeSnap.balanceDue + 0.001) {
+        return {
+          status: 400,
+          error: `Amount exceeds remaining balance due (${beforeSnap.balanceDue} MAD)`,
+        };
+      }
+      subscriptionIdForAudit = asStr(meta.subscriptionId).trim() || beforeSnap.subscriptionId || id;
+      planPriceForAudit = beforeSnap.planPrice;
+      standardPriceForAudit = beforeSnap.planPrice;
+      meta.paymentType = paymentType;
+      meta.subscriptionId = subscriptionIdForAudit;
+      meta.planPriceMAD = beforeSnap.planPrice;
+    } else {
+      const rawPlanPrice = meta.planPriceMAD;
+      const planPrice =
+        rawPlanPrice !== undefined && rawPlanPrice !== null && rawPlanPrice !== ''
+          ? roundMAD(asFiniteNum(rawPlanPrice, NaN))
+          : amount;
+      if (!Number.isFinite(planPrice) || planPrice < 0) {
+        return { status: 400, error: 'Invalid plan price' };
+      }
+      if (amount > planPrice + 0.001) {
+        return {
+          status: 400,
+          error: `Paid amount cannot exceed subscription price (${planPrice} MAD)`,
+        };
+      }
+      const rawStd = meta.standardPlanPriceMAD;
+      const standardPrice =
+        rawStd !== undefined && rawStd !== null && rawStd !== ''
+          ? roundMAD(asFiniteNum(rawStd, planPrice))
+          : planPrice;
+
+      if (Math.abs(planPrice - standardPrice) > 0.001 && !priceOverrideReason) {
+        return {
+          status: 400,
+          error: 'A reason is required when overriding the standard plan price',
+        };
+      }
+      if (amount < planPrice - 0.001 && !noteForAudit) {
+        return {
+          status: 400,
+          error: 'A note/reason is required when paying less than the full plan price',
+        };
+      }
+
+      paymentType = amount < planPrice - 0.001 ? 'PARTIAL' : 'FULL';
+      subscriptionIdForAudit = asStr(meta.subscriptionId).trim() || `sub-${id}`;
+      planPriceForAudit = planPrice;
+      standardPriceForAudit = standardPrice;
+      meta.paymentType = paymentType;
+      meta.subscriptionId = subscriptionIdForAudit;
+      meta.planPriceMAD = planPrice;
+      meta.standardPlanPriceMAD = standardPrice;
+      if (priceOverrideReason) meta.priceOverrideReason = priceOverrideReason;
+    }
+    metaToStore = meta;
+  }
 
   const saved: TransactionRow = {
     id,
     gym_id: DEFAULT_GYM_ID,
     type,
-    category: asStr(t.category, '').slice(0, 120),
+    category,
     amount,
-    payment_method: asStr(t.payment_method, 'cash').slice(0, 40),
-    label: asStr(t.label, '').slice(0, 300),
+    payment_method: paymentMethod,
+    payment_type: paymentType,
+    label,
     occurred_at: asStr(t.occurred_at).trim() || new Date().toISOString().slice(0, 19),
     is_demo: isDemo,
     demo_batch: demoBatch,
@@ -361,11 +570,99 @@ function upsertTransaction(
   if (idx >= 0) store.transactions[idx] = saved;
   else store.transactions.push(saved);
 
-  if (t.meta && typeof t.meta === 'object') {
-    store.paymentMeta[id] = t.meta as Record<string, unknown>;
+  if (metaToStore) {
+    store.paymentMeta[id] = metaToStore;
   }
 
-  return { status: 200, existed: Boolean(existing), record: saved };
+  const afterSnap =
+    memberIdForMeta > 0 ? recomputeAndPersistMemberBalance(store, memberIdForMeta) : null;
+
+  const auditEvents: AuditEventItem[] = [];
+  if (type === 'payment') {
+    if (paymentType === 'BALANCE_SETTLEMENT') {
+      auditEvents.push({
+        action: 'balance_settlement',
+        entityType: 'payment',
+        entityId: id,
+        isDemo,
+        summary: {
+          memberId: memberIdForMeta,
+          subscriptionId: subscriptionIdForAudit,
+          amount,
+          planPrice: planPriceForAudit,
+          beforePaid: beforeSnap?.amountPaid ?? 0,
+          afterPaid: afterSnap?.amountPaid ?? amount,
+          beforeBalance: beforeSnap?.balanceDue ?? 0,
+          afterBalance: afterSnap?.balanceDue ?? 0,
+          paymentStatus: afterSnap?.paymentStatus ?? 'PAID',
+          payment_method: paymentMethod,
+          note: noteForAudit,
+        },
+      });
+    } else {
+      const isUnpaid = planPriceForAudit > 0 && amount <= 0;
+      const isPartial = amount > 0 && amount < planPriceForAudit - 0.001;
+      const mainAction = isUnpaid
+        ? 'unpaid'
+        : isPartial
+          ? 'partial'
+          : existing
+            ? 'update'
+            : 'create';
+      auditEvents.push({
+        action: mainAction,
+        entityType: 'payment',
+        entityId: id,
+        isDemo,
+        summary: {
+          memberId: memberIdForMeta,
+          subscriptionId: subscriptionIdForAudit,
+          amount,
+          planPrice: planPriceForAudit,
+          beforePaid: beforeSnap?.amountPaid ?? 0,
+          afterPaid: afterSnap?.amountPaid ?? amount,
+          beforeBalance: beforeSnap?.balanceDue ?? 0,
+          afterBalance: afterSnap?.balanceDue ?? Math.max(0, planPriceForAudit - amount),
+          paymentStatus:
+            afterSnap?.paymentStatus ?? derivePaymentStatus(planPriceForAudit, amount),
+          payment_method: paymentMethod,
+          note: noteForAudit,
+          label,
+        },
+      });
+      if (Math.abs(planPriceForAudit - standardPriceForAudit) > 0.001) {
+        auditEvents.push({
+          action: 'price_override',
+          entityType: 'payment',
+          entityId: id,
+          isDemo,
+          summary: {
+            memberId: memberIdForMeta,
+            subscriptionId: subscriptionIdForAudit,
+            standardPlanPrice: standardPriceForAudit,
+            planPrice: planPriceForAudit,
+            difference: roundMAD(planPriceForAudit - standardPriceForAudit),
+            reason: priceOverrideReason,
+          },
+        });
+      }
+    }
+  } else {
+    auditEvents.push({
+      action: existing ? 'update' : 'create',
+      entityType: 'expense',
+      entityId: id,
+      isDemo,
+      summary: {
+        amount,
+        category,
+        payment_method: paymentMethod,
+        label,
+      },
+    });
+  }
+
+  return { status: 200, existed: Boolean(existing), record: saved, auditEvents };
 }
 
 function handleSoftVoid(
@@ -426,6 +723,13 @@ function handleSoftVoid(
     row.voided_by_role = role;
     row.void_reason = reason;
     row.updated_at = now;
+    if (row.type !== 'expense') {
+      const meta = store.paymentMeta[id];
+      const memberId = meta ? asFiniteNum(meta.memberId, 0) : 0;
+      if (memberId > 0) {
+        recomputeAndPersistMemberBalance(store, memberId);
+      }
+    }
     appendAudit(store, req, {
       actorRole: role,
       action: 'void',
@@ -743,29 +1047,39 @@ async function startServer(): Promise<void> {
           res.status(result.status).json({ ok: false, error: result.error });
           return;
         }
-        appendAudit(store, req, {
-          actorRole: role,
-          action: result.existed ? 'update' : 'create',
-          entityType: result.record.type,
-          entityId: result.record.id,
-          isDemo: result.record.is_demo,
-          summary: {
-            amount: result.record.amount,
-            category: result.record.category,
-            payment_method: result.record.payment_method,
-            label: result.record.label,
-          },
-        });
+        for (const evt of result.auditEvents ?? []) {
+          appendAudit(store, req, {
+            actorRole: role,
+            action: evt.action,
+            entityType: evt.entityType,
+            entityId: evt.entityId,
+            isDemo: evt.isDemo,
+            summary: evt.summary,
+          });
+        }
         writeStore(store);
         res.json({ ok: true, record: result.record, transaction: result.record });
         return;
       }
 
       if (kind === 'member' && body.record && typeof body.record === 'object') {
-        const { record, existed } = upsertByNumericId(
-          store.members,
-          body.record as Record<string, unknown>
-        );
+        const incoming = body.record as Record<string, unknown>;
+        const existingMember =
+          typeof incoming.id === 'number'
+            ? store.members.find((m) => m.id === incoming.id)
+            : undefined;
+        const mergedIncoming = existingMember
+          ? {
+              ...incoming,
+              planPrice: existingMember.planPrice ?? incoming.planPrice ?? 0,
+              amountPaid: existingMember.amountPaid ?? incoming.amountPaid ?? 0,
+              balanceDue: existingMember.balanceDue ?? incoming.balanceDue ?? 0,
+              paymentStatus: existingMember.paymentStatus ?? incoming.paymentStatus ?? 'PAID',
+              activeSubscriptionId:
+                existingMember.activeSubscriptionId ?? incoming.activeSubscriptionId ?? null,
+            }
+          : incoming;
+        const { record, existed } = upsertByNumericId(store.members, mergedIncoming);
         appendAudit(store, req, {
           actorRole: role,
           action: existed ? 'update' : 'create',

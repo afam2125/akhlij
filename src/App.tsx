@@ -83,6 +83,7 @@ import { AuditLogView } from '@/components/views/AuditLogView';
 import { SportsPlansView } from '@/components/views/SportsPlansView';
 import { MemberFormModal } from '@/components/modals/MemberFormModal';
 import { RenewModal } from '@/components/modals/RenewModal';
+import { CollectInstallmentModal } from '@/components/modals/CollectInstallmentModal';
 import { ExpenseDrawer } from '@/components/modals/ExpenseDrawer';
 import { CashCloseoutDrawer } from '@/components/modals/CashCloseoutDrawer';
 import { ReceiptModal } from '@/components/modals/ReceiptModal';
@@ -141,6 +142,7 @@ export default function App() {
   const [memberFormOpen, setMemberFormOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [renewMember, setRenewMember] = useState<MemberWithSummary | null>(null);
+  const [collectMember, setCollectMember] = useState<MemberWithSummary | null>(null);
   const [quickRenewPickerOpen, setQuickRenewPickerOpen] = useState(false);
   const [quickRenewSelectedId, setQuickRenewSelectedId] = useState<string>('');
   const [expenseDrawerOpen, setExpenseDrawerOpen] = useState(false);
@@ -982,6 +984,9 @@ export default function App() {
               onRenew={(m) => {
                 if (!isOwner) setRenewMember(m);
               }}
+              onCollectPayment={(m) => {
+                if (!isOwner) setCollectMember(m);
+              }}
               onOpenMemberDetail={(m) => setDetailMemberId(m.id)}
               onNavigateCheckIn={() => handleNavigate(isOwner ? 'reports' : 'checkin')}
               onNavigateMembers={(preset) => handleNavigate('members', preset)}
@@ -1000,6 +1005,9 @@ export default function App() {
               onAddMember={handleOpenAddMember}
               onRenew={(m) => {
                 if (!isOwner) setRenewMember(m);
+              }}
+              onCollectPayment={(m) => {
+                if (!isOwner) setCollectMember(m);
               }}
               onPrintCard={(m) => setCardMember(m)}
               onOpenDetail={(m) => setDetailMemberId(m.id)}
@@ -1193,6 +1201,19 @@ export default function App() {
             }}
           />
 
+          <CollectInstallmentModal
+            open={!!collectMember}
+            onOpenChange={(open) => !open && setCollectMember(null)}
+            member={collectMember}
+            sportsPlans={sportsPlans}
+            lang={lang}
+            t={t}
+            onCollected={async (payment, member) => {
+              await refreshFromD1();
+              setReceiptState({ payment, member });
+            }}
+          />
+
           <ExpenseDrawer
             open={expenseDrawerOpen}
             onOpenChange={setExpenseDrawerOpen}
@@ -1237,6 +1258,9 @@ export default function App() {
         }}
         onRenew={(m) => {
           if (!isOwner) setRenewMember(m);
+        }}
+        onCollectPayment={(m) => {
+          if (!isOwner) setCollectMember(m);
         }}
         onPrintCard={(m) => setCardMember(m)}
         onPrintReceipt={(payment, member) => setReceiptState({ payment, member })}

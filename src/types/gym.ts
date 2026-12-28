@@ -29,7 +29,17 @@ export type AppView =
   | 'audit'
   | 'settings';
 
-export type MemberFilterPreset = 'all' | 'active' | 'expiring' | 'expired' | 'attention';
+export type MemberFilterPreset =
+  | 'all'
+  | 'active'
+  | 'expiring'
+  | 'expired'
+  | 'attention'
+  | 'unpaid_balance';
+
+export type MemberPaymentStatus = 'PAID' | 'PARTIAL' | 'UNPAID';
+
+export type PaymentType = 'FULL' | 'PARTIAL' | 'BALANCE_SETTLEMENT';
 
 export type UserRole = 'gerant' | 'owner';
 
@@ -122,6 +132,10 @@ export type AuditLogAction =
   | 'create'
   | 'update'
   | 'void'
+  | 'unpaid'
+  | 'partial'
+  | 'balance_settlement'
+  | 'price_override'
   | 'demo_purge'
   | 'closeout'
   | 'json_export'
@@ -160,6 +174,11 @@ export interface Member {
   cinOrGuardianNote?: string; // CIN for adults / Guardian name & phone for kids
   status: MemberStatus; // synced snapshot; UI always computes live status from latest payment
   createdAt: string; // ISO string
+  planPrice?: number;
+  amountPaid?: number;
+  balanceDue?: number;
+  paymentStatus?: MemberPaymentStatus;
+  activeSubscriptionId?: string | null;
   isDemo?: boolean;
   demoBatch?: string | null;
 }
@@ -172,6 +191,11 @@ export interface Payment {
   planDuration: PlanDuration;
   amountMAD: number;
   paymentMethod: PaymentMethod;
+  paymentType?: PaymentType;
+  subscriptionId?: string;
+  planPriceMAD?: number;
+  standardPlanPriceMAD?: number;
+  priceOverrideReason?: string;
   startDate: string; // YYYY-MM-DD (local)
   endDate: string; // YYYY-MM-DD (local)
   paidAt: string; // ISO string
@@ -242,6 +266,11 @@ export interface MemberWithSummary extends Member {
   latestPayment: Payment | null;
   sportPlan: SportPlan | null;
   totalPaymentsMAD: number;
+  activeSubscriptionId: string | null;
+  activePlanPriceMAD: number;
+  activeAmountPaidMAD: number;
+  balanceDueMAD: number;
+  paymentStatus: MemberPaymentStatus;
   checkInCount: number;
   lastCheckInAt: string | null;
 }

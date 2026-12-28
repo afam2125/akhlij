@@ -19,11 +19,11 @@ function summarizeJson(raw: string | null): string {
     const obj = JSON.parse(raw) as Record<string, unknown>;
     const entries = Object.entries(obj)
       .filter(([, v]) => v !== null && v !== undefined && v !== '')
-      .slice(0, 4)
+      .slice(0, 5)
       .map(([k, v]) => `${k}: ${String(v)}`);
     return entries.length > 0 ? entries.join(' · ') : '—';
   } catch {
-    return raw.slice(0, 120);
+    return raw.slice(0, 140);
   }
 }
 
@@ -74,6 +74,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
       create: { ar: 'إنشاء', fr: 'Création' },
       update: { ar: 'تعديل', fr: 'Modification' },
       void: { ar: 'إلغاء', fr: 'Annulation' },
+      unpaid: { ar: 'غير مدفوع', fr: 'Non payé' },
+      partial: { ar: 'دفع جزئي', fr: 'Paiement partiel' },
+      balance_settlement: { ar: 'تسوية رصيد', fr: 'Règlement solde' },
+      price_override: { ar: 'تعديل ثمن', fr: 'Tarif modifié' },
       demo_purge: { ar: 'مسح تجريبي', fr: 'Purge test' },
       closeout: { ar: 'إغلاق صندوق', fr: 'Clôture' },
       json_export: { ar: 'تصدير JSON', fr: 'Export JSON' },
@@ -86,13 +90,13 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
 
   const actionTone = (action: string): string => {
     const a = action.toLowerCase();
-    if (a === 'void' || a === 'demo_purge') {
+    if (a === 'void' || a === 'demo_purge' || a === 'unpaid') {
       return 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]';
     }
-    if (a === 'closeout') {
+    if (a === 'balance_settlement' || a === 'closeout') {
       return 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]';
     }
-    if (a.includes('export')) {
+    if (a === 'partial' || a === 'price_override' || a.includes('export')) {
       return 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]';
     }
     return 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]';
@@ -110,8 +114,8 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
               </CardTitle>
               <CardDescription className="mt-1">
                 {isAr
-                  ? 'سجل غير قابل للتعديل يوثق كل عملية إنشاء أو تعديل أو إلغاء أو إغلاق صندوق أو تصدير.'
-                  : 'Historique immuable retraçant chaque création, modification, annulation, clôture et export.'}
+                  ? 'سجل غير قابل للتعديل يوثق كل عملية إنشاء أو تعديل أو دفع جزئي أو تسوية رصيد أو تغيير ثمن أو إلغاء أو إغلاق صندوق.'
+                  : 'Historique immuable retraçant chaque création, modification, paiement partiel, règlement, modification de tarif, annulation et clôture.'}
               </CardDescription>
             </div>
             <Button
@@ -140,6 +144,10 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
               <option value="all">{isAr ? 'كل الإجراءات' : 'Toutes actions'}</option>
               <option value="create">{actionLabel('create')}</option>
               <option value="update">{actionLabel('update')}</option>
+              <option value="partial">{actionLabel('partial')}</option>
+              <option value="unpaid">{actionLabel('unpaid')}</option>
+              <option value="balance_settlement">{actionLabel('balance_settlement')}</option>
+              <option value="price_override">{actionLabel('price_override')}</option>
               <option value="void">{actionLabel('void')}</option>
               <option value="closeout">{actionLabel('closeout')}</option>
               <option value="demo_purge">{actionLabel('demo_purge')}</option>

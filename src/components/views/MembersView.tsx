@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Banknote,
   Eye,
   MessageCircle,
   Plus,
@@ -28,7 +29,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select-native';
 import { MemberAvatar } from '@/components/shared/MemberAvatar';
-import { AgeBadge, SportBadge, StatusText } from '@/components/shared/StatusText';
+import {
+  AgeBadge,
+  PaymentStatusBadge,
+  SportBadge,
+  StatusText,
+} from '@/components/shared/StatusText';
 import { cn } from '@/lib/utils';
 
 interface MembersViewProps {
@@ -40,6 +46,7 @@ interface MembersViewProps {
   readOnly?: boolean;
   onAddMember: () => void;
   onRenew: (member: MemberWithSummary) => void;
+  onCollectPayment?: (member: MemberWithSummary) => void;
   onPrintCard: (member: MemberWithSummary) => void;
   onOpenDetail: (member: MemberWithSummary) => void;
 }
@@ -53,9 +60,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
   readOnly = false,
   onAddMember,
   onRenew,
+  onCollectPayment,
   onPrintCard,
   onOpenDetail,
 }) => {
+  const isAr = lang === 'ar';
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<MemberFilterPreset>(initialFilterPreset);
   const [ageFilter, setAgeFilter] = useState<'all' | AgeGroup>('all');
@@ -71,6 +80,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
       attention: members.filter(
         (m) => m.computedStatus === 'expiring' || m.computedStatus === 'expired'
       ).length,
+      unpaid_balance: members.filter((m) => m.balanceDueMAD > 0).length,
       active: members.filter((m) => m.computedStatus === 'active').length,
       expiring: members.filter((m) => m.computedStatus === 'expiring').length,
       expired: members.filter((m) => m.computedStatus === 'expired').length,
@@ -85,6 +95,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
       .filter((m) => {
         if (statusFilter === 'attention') {
           if (m.computedStatus !== 'expiring' && m.computedStatus !== 'expired') return false;
+        } else if (statusFilter === 'unpaid_balance') {
+          if (m.balanceDueMAD <= 0) return false;
         } else if (statusFilter !== 'all' && m.computedStatus !== statusFilter) {
           return false;
         }
@@ -107,6 +119,11 @@ export const MembersView: React.FC<MembersViewProps> = ({
   const filterTabs: Array<{ key: MemberFilterPreset; label: string; count: number }> = [
     { key: 'all', label: t.common.all, count: counts.all },
     { key: 'attention', label: t.members.filterAttention, count: counts.attention },
+    {
+      key: 'unpaid_balance',
+      label: isAr ? 'مدينون' : 'Impayés',
+      count: counts.unpaid_balance,
+    },
     { key: 'active', label: t.status.active, count: counts.active },
     { key: 'expiring', label: t.status.expiring, count: counts.expiring },
     { key: 'expired', label: t.status.expired, count: counts.expired },
@@ -332,7 +349,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       </td>
                       <td className="py-4 px-4 whitespace-nowrap">
                         <div className="flex flex-col gap-1 items-start">
-                          <StatusText status={member.computedStatus} t={t} pill size="md" />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusText status={member.computedStatus} t={t} pill size="md" />
+                            <PaymentStatusBadge
+                              status={member.paymentStatus}
+                              balanceDueMAD={member.balanceDueMAD}
+                              lang={lang}
+                            />
+                          </div>
                           <span className="font-num tabular-nums text-xs font-semibold text-[var(--text-muted)] px-1">
                             {formatRemainingLabel(member.daysRemaining, t)}
                           </span>
@@ -340,6 +364,17 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       </td>
                       <td className="py-4 px-4 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          {!readOnly && member.balanceDueMAD > 0 && onCollectPayment && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => onCollectPayment(member)}
+                              className="min-h-[42px] h-10 px-3 text-xs font-extrabold rounded-xl border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber-soft)]/80"
+                            >
+                              <Banknote className="h-3.5 w-3.5" />
+                              <span>{isAr ? 'تحصيل دفعة' : 'Encaisser'}</span>
+                            </Button>
+                          )}
                           {showWA && (
                             <Button
                               variant="whatsapp"

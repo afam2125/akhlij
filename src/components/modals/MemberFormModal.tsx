@@ -20,9 +20,10 @@ import {
   getSportDisplayName,
   isPlausiblePhone,
   normalizePhoneForCompare,
+  roundMAD,
   todayISO,
 } from '@/lib/business-logic';
-import { compressImageToBase64 } from '@/lib/utils';
+import { compressImageToBase64, cn } from '@/lib/utils';
 import { saveMemberToD1, savePaymentToD1 } from '@/lib/d1-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -55,6 +56,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   t,
   onSaved,
 }) => {
+  const isAr = lang === 'ar';
   const isEditing = !!editingMember?.id;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,8 +75,11 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
 
   const [includePlan, setIncludePlan] = useState(true);
   const [planDuration, setPlanDuration] = useState<PlanDuration>('monthly');
-  const [amountMAD, setAmountMAD] = useState<string>('150');
-  const [priceOverridden, setPriceOverridden] = useState(false);
+  const [planPriceInput, setPlanPriceInput] = useState<string>('150');
+  const [priceOverrideReason, setPriceOverrideReason] = useState<string>('');
+  const [paidNowInput, setPaidNowInput] = useState<string>('150');
+  const [paidNowTouched, setPaidNowTouched] = useState(false);
+  const [paymentNotes, setPaymentNotes] = useState<string>('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [startDate, setStartDate] = useState(todayISO());
 
@@ -95,7 +100,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     [activePlans, sportPlanId]
   );
 
-  const officialPrice = getPriceForDuration(selectedPlan, planDuration);
+  const officialPrice = roundMAD(getPriceForDuration(selectedPlan, planDuration));
+  const effectivePlanPrice = Math.max(
+    0,
+    Number.isFinite(Number(planPriceInput)) ? roundMAD(Number(planPriceInput)) : 0
+  );
+  const priceOverridden = effectivePlanPrice !== officialPrice;
+  const paidNowNum = Number(paidNowInput);
+  const safePaidNow = Number.isFinite(paidNowNum) ? roundMAD(paidNowNum) : 0;
+  const remainingDue = Math.max(0, roundMAD(effectivePlanPrice - Math.max(0, safePaidNow)));
+  const isPartialOrUnpaid = includePlan && remainingDue > 0;
 
   useEffect(() => {
     if (!open) return;
@@ -114,6 +128,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       const nextCode = generateNextMemberCode(allMembers.map((m) => m.memberCode));
       const defaultPlan =
         activePlans.find((p) => p.category === 'adults') ?? activePlans[0] ?? null;
+      const defaultPrice = String(getPriceForDuration(defaultPlan, 'monthly'));
       setMemberCode(nextCode);
       setFullName('');
       setPhone('');
@@ -123,8 +138,11 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       setPhotoBase64(undefined);
       setIncludePlan(true);
       setPlanDuration('monthly');
-      setAmountMAD(String(getPriceForDuration(defaultPlan, 'monthly')));
-      setPriceOverridden(false);
+      setPlanPriceInput(defaultPrice);
+      setPriceOverrideReason('');
+      setPaidNowInput(defaultPrice);
+      setPaidNowTouched(false);
+      setPaymentNotes('');
       setPaymentMethod('cash');
       setStartDate(todayISO());
       setIsDemo(false);
@@ -149,13 +167,21 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     if (!found) setAllowDuplicate(false);
   }, [phone, allMembers, editingMember?.id]);
 
+  const applyPlanPrice = (price: number) => {
+    const str = String(roundMAD(price));
+    setPlanPriceInput(str);
+    setPriceOverrideReason('');
+    setPaidNowInput(str);
+    setPaidNowTouched(false);
+  };
+
   const handleAgeGroupChange = (nextAge: AgeGroup) => {
     setAgeGroup(nextAge);
     const matchingPlan = activePlans.find((p) => p.category === nextAge);
     if (matchingPlan?.id) {
       setSportPlanId(matchingPlan.id);
-      if (!priceOverridden) {
-        setAmountMAD(String(getPriceForDuration(matchingPlan, planDuration)));
+      if (!priceOverridden && !paidNowTouched) {
+        applyPlanPrice(getPriceForDuration(matchingPlan, planDuration));
       }
     }
   };
@@ -163,14 +189,22 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
   const handleSportPlanChange = (nextPlanId: number) => {
     setSportPlanId(nextPlanId);
     const plan = activePlans.find((p) => p.id === nextPlanId);
-    setAmountMAD(String(getPriceForDuration(plan, planDuration)));
-    setPriceOverridden(false);
+    applyPlanPrice(getPriceForDuration(plan, planDuration));
   };
 
   const handleDurationChange = (nextDur: PlanDuration) => {
     setPlanDuration(nextDur);
-    setAmountMAD(String(getPriceForDuration(selectedPlan, nextDur)));
-    setPriceOverridden(false);
+    applyPlanPrice(getPriceForDuration(selectedPlan, nextDur));
+  };
+
+  const handlePlanPriceChange = (val: string) => {
+    setPlanPriceInput(val);
+    const nextPrice = Number(val);
+    if (Number.isFinite(nextPrice) && nextPrice >= 0) {
+      if (!paidNowTouched) {
+        setPaidNowInput(String(roundMAD(nextPrice)));
+      }
+    }
   };
 
   const endDate = calculateEndDate(startDate, planDuration);
@@ -182,7 +216,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
       const compressed = await compressImageToBase64(file, 256, 0.8);
       setPhotoBase64(compressed);
     } catch {
-      toast.error(lang === 'ar' ? 'تعذرت قراءة الصورة' : 'Impossible de lire l’image');
+      toast.error(isAr ? 'تعذرت قراءة الصورة' : 'Impossible de lire l’image');
     }
   };
 
@@ -202,6 +236,43 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
     if (duplicateMatch && !allowDuplicate) {
       toast.warning(`${t.members.duplicatePhoneWarning}: ${duplicateMatch.fullName}`);
       return;
+    }
+
+    if (!isEditing && includePlan) {
+      const parsedPlanPrice = Number(planPriceInput);
+      const parsedPaid = Number(paidNowInput);
+      if (!Number.isFinite(parsedPlanPrice) || parsedPlanPrice < 0) {
+        toast.error(isAr ? 'ثمن الاشتراك غير صالح' : 'Prix de l’abonnement invalide');
+        return;
+      }
+      if (!Number.isFinite(parsedPaid) || parsedPaid < 0) {
+        toast.error(isAr ? 'المبلغ المدفوع لا يمكن أن يكون سالباً' : 'Le montant payé ne peut pas être négatif');
+        return;
+      }
+      if (roundMAD(parsedPaid) > roundMAD(parsedPlanPrice)) {
+        toast.error(
+          isAr
+            ? `المبلغ المدفوع لا يمكن أن يتجاوز ثمن الاشتراك (${roundMAD(parsedPlanPrice)} DH)`
+            : `Le montant payé ne peut pas dépasser le prix convenu (${roundMAD(parsedPlanPrice)} DH)`
+        );
+        return;
+      }
+      if (roundMAD(parsedPlanPrice) !== officialPrice && !priceOverrideReason.trim()) {
+        toast.error(
+          isAr
+            ? 'يرجى كتابة سبب تعديل الثمن الرسمي للاشتراك'
+            : 'Veuillez indiquer le motif de modification du tarif'
+        );
+        return;
+      }
+      if (roundMAD(parsedPaid) < roundMAD(parsedPlanPrice) && !paymentNotes.trim()) {
+        toast.error(
+          isAr
+            ? 'يرجى كتابة ملاحظة أو سبب عند الدفع الجزئي أو غير المدفوع'
+            : 'Une note/motif est obligatoire en cas de paiement partiel ou non payé'
+        );
+        return;
+      }
     }
 
     const finalPlanId = selectedPlan?.id ?? sportPlanId;
@@ -244,15 +315,29 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         let createdPayment: (Payment & { id: number }) | undefined;
 
         if (includePlan) {
+          const finalPlanPrice = roundMAD(Number(planPriceInput));
+          const finalPaid = roundMAD(Number(paidNowInput));
+          const paymentId = Date.now();
+          const paymentCloudId = `payment-${paymentId}`;
+          const subscriptionId = `sub-${savedMember.id}-${paymentId}`;
+
           const paymentPayload: Payment = {
+            id: paymentId,
+            cloudId: paymentCloudId,
             memberId: savedMember.id,
             sportPlanId: finalPlanId,
             planDuration,
-            amountMAD: Math.max(0, Number(amountMAD) || 0),
+            amountMAD: finalPaid,
             paymentMethod,
             startDate,
             endDate,
             paidAt: new Date().toISOString(),
+            notes: paymentNotes.trim() || undefined,
+            paymentType: finalPaid >= finalPlanPrice ? 'FULL' : 'PARTIAL',
+            subscriptionId,
+            planPriceMAD: finalPlanPrice,
+            standardPlanPriceMAD: officialPrice,
+            priceOverrideReason: priceOverridden ? priceOverrideReason.trim() : undefined,
             isDemo,
             demoBatch: batchLabel,
           };
@@ -265,18 +350,30 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
         await onSaved?.(savedMember, createdPayment);
         onOpenChange(false);
       }
-    } catch {
-      toast.error(lang === 'ar' ? 'حدث خطأ أثناء الحفظ' : 'Erreur lors de l’enregistrement');
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'حدث خطأ أثناء الحفظ'
+            : 'Erreur lors de l’enregistrement'
+      );
     } finally {
       setSaving(false);
     }
   };
 
+  const quickPaidChips = [
+    { label: '0 DH', value: 0 },
+    { label: '50%', value: Math.round(effectivePlanPrice * 0.5) },
+    { label: '100%', value: effectivePlanPrice },
+  ];
+
   return (
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
-      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      dir={isAr ? 'rtl' : 'ltr'}
       size="lg"
       title={isEditing ? t.members.editTitle : t.members.addTitle}
       description={
@@ -362,7 +459,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   setIsDemo(true);
                 }
               }}
-              placeholder={lang === 'ar' ? 'مثال: محمد الإدريسي' : 'Ex: Mohamed El Idrissi'}
+              placeholder={isAr ? 'مثال: محمد الإدريسي' : 'Ex: Mohamed El Idrissi'}
               required
             />
           </div>
@@ -473,10 +570,10 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           />
           <span className="space-y-0.5">
             <span className="block font-bold text-[var(--text-primary)]">
-              {lang === 'ar' ? 'بيانات تدريبية / تجربة (TEST)' : 'Donnée de test / formation (TEST)'}
+              {isAr ? 'بيانات تدريبية / تجربة (TEST)' : 'Donnée de test / formation (TEST)'}
             </span>
             <span className="block text-xs text-[var(--text-muted)]">
-              {lang === 'ar'
+              {isAr
                 ? 'يمكن للمالك تصفيتها ومسحها بأمان لاحقاً دون المساس بالبيانات الحقيقية. يتفعّل تلقائياً إذا بدأ الاسم بـ TEST-'
                 : 'Peut être filtrée et purgée par le propriétaire sans toucher aux vraies données. Auto-coché si le nom commence par TEST-'}
             </span>
@@ -517,16 +614,16 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                   </NativeSelect>
                 </div>
 
+                {/* Standard Plan Price (editable with required override reason) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="init-amount">{t.renewal.amountLabel}</Label>
+                    <Label htmlFor="init-plan-price">
+                      {isAr ? 'ثمن الاشتراك (DH)' : 'Tarif abonnement (DH)'}
+                    </Label>
                     {priceOverridden ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          setAmountMAD(String(officialPrice));
-                          setPriceOverridden(false);
-                        }}
+                        onClick={() => applyPlanPrice(officialPrice)}
                         className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-cyan)] hover:underline cursor-pointer"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
@@ -539,18 +636,120 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
                     )}
                   </div>
                   <Input
-                    id="init-amount"
+                    id="init-plan-price"
                     type="number"
                     min="0"
-                    step="1"
+                    step="any"
                     dir="ltr"
-                    className="font-num tabular-nums text-start font-extrabold text-lg"
-                    value={amountMAD}
+                    className="font-num tabular-nums text-start font-extrabold text-base"
+                    value={planPriceInput}
+                    onChange={(e) => handlePlanPriceChange(e.target.value)}
+                  />
+                </div>
+
+                {priceOverridden && (
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <Label htmlFor="init-override-reason" className="text-[var(--accent-amber)]">
+                      {isAr
+                        ? 'سبب تعديل الثمن الرسمي *'
+                        : 'Motif de modification du tarif officiel *'}
+                    </Label>
+                    <Input
+                      id="init-override-reason"
+                      value={priceOverrideReason}
+                      onChange={(e) => setPriceOverrideReason(e.target.value)}
+                      placeholder={
+                        isAr
+                          ? 'مثال: تخفيض عائلي أو خصم طالب'
+                          : 'Ex : Remise famille ou tarif étudiant'
+                      }
+                      required
+                    />
+                  </div>
+                )}
+
+                {/* Flexible Paid Now input + quick chips */}
+                <div className="sm:col-span-2 space-y-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)]/60 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="init-paid-now" className="font-extrabold">
+                      {isAr
+                        ? 'المبلغ المدفوع الآن (DH)'
+                        : 'Montant payé maintenant (DH)'}
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      {quickPaidChips.map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => {
+                            setPaidNowInput(String(chip.value));
+                            setPaidNowTouched(true);
+                          }}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-1 text-xs font-extrabold transition-colors cursor-pointer font-num tabular-nums',
+                            roundMAD(safePaidNow) === roundMAD(chip.value)
+                              ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                              : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          )}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Input
+                    id="init-paid-now"
+                    type="number"
+                    min="0"
+                    max={effectivePlanPrice}
+                    step="any"
+                    dir="ltr"
+                    className="font-num tabular-nums text-start font-extrabold text-xl h-12"
+                    value={paidNowInput}
                     onChange={(e) => {
-                      setAmountMAD(e.target.value);
-                      setPriceOverridden(Number(e.target.value) !== officialPrice);
+                      setPaidNowInput(e.target.value);
+                      setPaidNowTouched(true);
                     }}
                   />
+                  {/* Live remaining balance indicator */}
+                  <div
+                    className={cn(
+                      'flex items-center justify-between rounded-lg border px-3 py-2 text-xs sm:text-sm font-bold',
+                      remainingDue === 0
+                        ? 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]'
+                        : safePaidNow <= 0
+                          ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
+                          : 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]'
+                    )}
+                  >
+                    <span>
+                      {isAr ? 'الباقي في الذمة' : 'Reste à payer'}
+                    </span>
+                    <span className="font-num tabular-nums text-sm sm:text-base font-extrabold" dir="ltr">
+                      {Math.round(remainingDue).toLocaleString('en-US')} DH
+                    </span>
+                  </div>
+
+                  {isPartialOrUnpaid && (
+                    <div className="space-y-1.5 pt-1">
+                      <Label htmlFor="init-payment-notes" className="text-[var(--accent-rose)]">
+                        {isAr
+                          ? 'ملاحظة / سبب عدم الدفع الكامل *'
+                          : 'Note / motif du paiement partiel ou différé *'}
+                      </Label>
+                      <Input
+                        id="init-payment-notes"
+                        value={paymentNotes}
+                        onChange={(e) => setPaymentNotes(e.target.value)}
+                        placeholder={
+                          isAr
+                            ? 'مثال: سيكمل الباقي الأسبوع المقبل'
+                            : 'Ex : Complétera le solde la semaine prochaine'
+                        }
+                        required
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">

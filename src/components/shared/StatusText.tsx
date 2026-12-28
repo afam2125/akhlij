@@ -1,5 +1,12 @@
 import React from 'react';
-import type { AgeGroup, BadgeColor, MemberStatus } from '@/types/gym';
+import type {
+  AgeGroup,
+  BadgeColor,
+  Language,
+  MemberPaymentStatus,
+  MemberStatus,
+  PaymentType,
+} from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { BADGE_COLOR_STYLES } from '@/lib/business-logic';
 import { cn } from '@/lib/utils';
@@ -121,6 +128,98 @@ export const AgeBadge: React.FC<AgeBadgeProps> = ({ ageGroup, t, className }) =>
       )}
     >
       {t.ageGroups[ageGroup]}
+    </span>
+  );
+};
+
+interface PaymentStatusBadgeProps {
+  status: MemberPaymentStatus;
+  balanceDueMAD?: number;
+  lang: Language;
+  className?: string;
+}
+
+export const PaymentStatusBadge: React.FC<PaymentStatusBadgeProps> = ({
+  status,
+  balanceDueMAD = 0,
+  lang,
+  className,
+}) => {
+  if (status === 'PAID' && balanceDueMAD <= 0) return null;
+  const isUnpaid = status === 'UNPAID';
+  const label = isUnpaid
+    ? lang === 'ar'
+      ? 'غير مدفوع'
+      : 'Non payé'
+    : lang === 'ar'
+      ? 'دفع جزئي'
+      : 'Partiel';
+
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold whitespace-nowrap tabular-nums',
+        isUnpaid
+          ? 'bg-[var(--accent-rose-soft)] border-[var(--accent-rose-border)] text-[var(--accent-rose)]'
+          : 'bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]',
+        className
+      )}
+    >
+      <span
+        className={cn(
+          'h-1.5 w-1.5 rounded-full shrink-0',
+          isUnpaid ? 'bg-[var(--accent-rose)]' : 'bg-[var(--accent-amber)]'
+        )}
+        aria-hidden="true"
+      />
+      <span>{label}</span>
+      {balanceDueMAD > 0 && (
+        <span dir="ltr" className="font-mono font-extrabold">
+          · {Math.round(balanceDueMAD).toLocaleString('en-US')} DH
+        </span>
+      )}
+    </span>
+  );
+};
+
+interface PaymentTypeBadgeProps {
+  paymentType?: PaymentType;
+  lang: Language;
+  className?: string;
+}
+
+export const PaymentTypeBadge: React.FC<PaymentTypeBadgeProps> = ({
+  paymentType = 'FULL',
+  lang,
+  className,
+}) => {
+  const isSettlement = paymentType === 'BALANCE_SETTLEMENT';
+  const isPartial = paymentType === 'PARTIAL';
+  const label = isSettlement
+    ? lang === 'ar'
+      ? 'تسوية'
+      : 'Règlement'
+    : isPartial
+      ? lang === 'ar'
+        ? 'جزئي'
+        : 'Partiel'
+      : lang === 'ar'
+        ? 'كامل'
+        : 'Complet';
+
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap',
+        isSettlement
+          ? 'bg-[var(--accent-cyan-soft)] border-[var(--accent-cyan-border)] text-[var(--accent-cyan)]'
+          : isPartial
+            ? 'bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--accent-amber)]'
+            : 'bg-[var(--accent-volt-soft)] border-[var(--accent-volt-border)] text-[var(--accent-volt)]',
+        className
+      )}
+    >
+      {label}
     </span>
   );
 };
