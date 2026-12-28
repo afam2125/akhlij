@@ -169,14 +169,14 @@ export const onRequestGet: PagesFunction<GymEnv> = async ({ request, env }) => {
   }
 };
 
-// POST /api/staff — add a new staff member (GERANT_KEY only)
+// POST /api/staff — add a new staff member (OWNER_KEY only)
 export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => {
   const role = resolveAccessRole(request, env);
   if (!role) {
     return json({ ok: false, error: "Invalid or missing access key" }, 401);
   }
-  if (role !== "gerant") {
-    return json({ ok: false, error: "Owner account is read-only" }, 403);
+  if (role !== "owner") {
+    return json({ ok: false, error: "Only OWNER_KEY can create staff members" }, 403);
   }
 
   let body: Record<string, unknown>;
@@ -298,8 +298,8 @@ async function handleUpdateStaff(
   if (!role) {
     return json({ ok: false, error: "Invalid or missing access key" }, 401);
   }
-  if (role !== "gerant") {
-    return json({ ok: false, error: "Owner account is read-only" }, 403);
+  if (role !== "owner") {
+    return json({ ok: false, error: "Only OWNER_KEY can edit staff members or salaries" }, 403);
   }
 
   let body: Record<string, unknown>;
@@ -398,8 +398,11 @@ async function handleUpdateStaff(
       isDemo: false,
       summary: {
         name: updated?.name ?? existing.name,
+        previousName: existing.name,
         role: updated?.role ?? existing.role,
+        previousRole: existing.role,
         monthlySalary: updated?.monthly_salary ?? existing.monthly_salary,
+        previousMonthlySalary: existing.monthly_salary,
         isActive: nextIsActive !== undefined ? nextIsActive === 1 : true,
       },
     });
@@ -419,3 +422,21 @@ export const onRequestPut: PagesFunction<GymEnv> = async ({ request, env }) =>
 
 export const onRequestPatch: PagesFunction<GymEnv> = async ({ request, env }) =>
   handleUpdateStaff(request, env);
+
+// DELETE /api/staff — OWNER_KEY only; hard deletes disabled to preserve payroll history
+export const onRequestDelete: PagesFunction<GymEnv> = async ({ request, env }) => {
+  const role = resolveAccessRole(request, env);
+  if (!role) {
+    return json({ ok: false, error: "Invalid or missing access key" }, 401);
+  }
+  if (role !== "owner") {
+    return json({ ok: false, error: "Only OWNER_KEY can remove or deactivate staff members" }, 403);
+  }
+  return json(
+    {
+      ok: false,
+      error: "Hard delete is disabled for staff. Use PATCH with is_active = 0 to preserve payroll history.",
+    },
+    403
+  );
+};

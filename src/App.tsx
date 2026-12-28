@@ -1071,7 +1071,8 @@ export default function App() {
           {activeView === 'staff' && (
             <StaffView
               lang={lang}
-              readOnly={isOwner}
+              canManageStaff={isOwner}
+              canRecordPayout={!isOwner}
               refreshKey={`${lastLoadedAt ?? ""}:${rawExpenses.length}`}
               onRecordPayout={(member) => {
                 if (isOwner) return;

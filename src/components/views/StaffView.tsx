@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Pencil,
   Plus,
+  Lock,
   RefreshCw,
   RotateCcw,
   UserCog,
@@ -35,7 +36,10 @@ import { cn } from '@/lib/utils';
 
 interface StaffViewProps {
   lang: Language;
-  readOnly?: boolean;
+  /** Owner-only: add staff, edit salaries/names/roles, activate/deactivate. */
+  canManageStaff?: boolean;
+  /** Gérant-only: open Expense drawer pre-filled with this staff member. */
+  canRecordPayout?: boolean;
   /** Change when transactions change externally to refresh paid totals. */
   refreshKey?: number | string | null;
   onRecordPayout?: (member: StaffMember) => void;
@@ -63,10 +67,12 @@ function formatMonthHeading(monthStr: string, lang: Language): string {
 
 export const StaffView: React.FC<StaffViewProps> = ({
   lang,
-  readOnly = false,
+  canManageStaff = false,
+  canRecordPayout = false,
   refreshKey,
   onRecordPayout,
 }) => {
+  const showActionsColumn = canManageStaff || (canRecordPayout && Boolean(onRecordPayout));
   const isAr = lang === 'ar';
   const [month, setMonth] = useState<string>(() => todayISO().slice(0, 7));
   const [showInactive, setShowInactive] = useState<boolean>(false);
@@ -322,7 +328,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
           </Button>
 
-          {!readOnly && (
+          {canManageStaff && (
             <Button
               type="button"
               size="sm"
@@ -330,11 +336,25 @@ export const StaffView: React.FC<StaffViewProps> = ({
               onClick={openAdd}
             >
               <Plus className="h-4 w-4" />
-              <span>{isAr ? 'إضافة موظف' : 'Ajouter un membre'}</span>
+              <span>{isAr ? 'إضافة فرد' : 'Ajouter'}</span>
             </Button>
           )}
         </div>
       </div>
+
+      {!canManageStaff && (
+        <div
+          role="note"
+          className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)]/50 px-4 py-2.5 text-xs sm:text-sm font-bold text-[var(--accent-cyan)]"
+        >
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>
+            {isAr
+              ? 'تعديل الرواتب وإضافة الطاقم متاح للمالك فقط'
+              : 'La modification des salaires et l’ajout du personnel sont réservés au propriétaire'}
+          </span>
+        </div>
+      )}
 
       {/* 4-Card Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -444,7 +464,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                 : 'Ajoutez vos coachs ou réceptionnistes pour suivre les salaires et avances liés aux dépenses.'}
             </p>
           </div>
-          {!readOnly && (
+          {canManageStaff && (
             <Button type="button" size="sm" onClick={openAdd}>
               <Plus className="h-4 w-4" />
               <span>{isAr ? 'إضافة أول موظف / مدرب' : 'Ajouter un membre'}</span>
@@ -508,7 +528,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                         )}
                       </div>
 
-                      {!readOnly && (
+                      {canManageStaff && (
                         <div className="flex items-center gap-1 shrink-0">
                           <Button
                             type="button"
@@ -621,7 +641,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                       </div>
                     )}
 
-                    {!readOnly && member.isActive && onRecordPayout && (
+                    {canRecordPayout && member.isActive && onRecordPayout && (
                       <Button
                         type="button"
                         variant="outline"
@@ -667,7 +687,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                     <th className="py-3.5 px-4 text-start font-bold">
                       {isAr ? 'الحالة' : 'Statut'}
                     </th>
-                    {!readOnly && (
+                    {showActionsColumn && (
                       <th className="py-3.5 px-4 text-end font-bold">
                         {isAr ? 'إجراءات' : 'Actions'}
                       </th>
@@ -771,10 +791,10 @@ export const StaffView: React.FC<StaffViewProps> = ({
                                 : 'Inactif'}
                           </span>
                         </td>
-                        {!readOnly && (
+                        {showActionsColumn && (
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1.5">
-                              {member.isActive && onRecordPayout && (
+                              {canRecordPayout && member.isActive && onRecordPayout && (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -790,41 +810,45 @@ export const StaffView: React.FC<StaffViewProps> = ({
                                   </span>
                                 </Button>
                               )}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9"
-                                onClick={() => openEdit(member)}
-                                title={isAr ? 'تعديل' : 'Modifier'}
-                                aria-label={isAr ? 'تعديل' : 'Modifier'}
-                              >
-                                <Pencil className="h-4 w-4 text-[var(--accent-cyan)]" />
-                              </Button>
-                              {member.isActive ? (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 hover:bg-[var(--accent-rose-soft)]"
-                                  onClick={() => setDeactivateTarget(member)}
-                                  title={isAr ? 'إيقاف' : 'Désactiver'}
-                                  aria-label={isAr ? 'إيقاف' : 'Désactiver'}
-                                >
-                                  <UserMinus className="h-4 w-4 text-[var(--accent-rose)]" />
-                                </Button>
-                              ) : (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-9 w-9 hover:bg-[var(--accent-emerald-soft)]"
-                                  onClick={() => void handleReactivate(member)}
-                                  title={isAr ? 'إعادة التفعيل' : 'Réactiver'}
-                                  aria-label={isAr ? 'إعادة التفعيل' : 'Réactiver'}
-                                >
-                                  <RotateCcw className="h-4 w-4 text-[var(--accent-emerald)]" />
-                                </Button>
+                              {canManageStaff && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-9 w-9"
+                                    onClick={() => openEdit(member)}
+                                    title={isAr ? 'تعديل' : 'Modifier'}
+                                    aria-label={isAr ? 'تعديل' : 'Modifier'}
+                                  >
+                                    <Pencil className="h-4 w-4 text-[var(--accent-cyan)]" />
+                                  </Button>
+                                  {member.isActive ? (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 hover:bg-[var(--accent-rose-soft)]"
+                                      onClick={() => setDeactivateTarget(member)}
+                                      title={isAr ? 'إيقاف' : 'Désactiver'}
+                                      aria-label={isAr ? 'إيقاف' : 'Désactiver'}
+                                    >
+                                      <UserMinus className="h-4 w-4 text-[var(--accent-rose)]" />
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-9 w-9 hover:bg-[var(--accent-emerald-soft)]"
+                                      onClick={() => void handleReactivate(member)}
+                                      title={isAr ? 'إعادة التفعيل' : 'Réactiver'}
+                                      aria-label={isAr ? 'إعادة التفعيل' : 'Réactiver'}
+                                    >
+                                      <RotateCcw className="h-4 w-4 text-[var(--accent-emerald)]" />
+                                    </Button>
+                                  )}
+                                </>
                               )}
                             </div>
                           </td>
@@ -839,7 +863,8 @@ export const StaffView: React.FC<StaffViewProps> = ({
         </>
       )}
 
-      {/* Add / Edit Staff Modal */}
+      {/* Add / Edit Staff Modal (Owner only) */}
+      {canManageStaff && (
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent dir={isAr ? 'rtl' : 'ltr'} className="no-print max-w-md">
           <DialogHeader>
@@ -926,7 +951,10 @@ export const StaffView: React.FC<StaffViewProps> = ({
         </DialogContent>
       </Dialog>
 
-      {/* Soft-deactivate Confirmation */}
+      )}
+
+      {/* Soft-deactivate Confirmation (Owner only) */}
+      {canManageStaff && (
       <Dialog
         open={!!deactivateTarget}
         onOpenChange={(o) => !o && setDeactivateTarget(null)}
@@ -962,6 +990,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      )}
     </div>
   );
 };
