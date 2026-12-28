@@ -1,22 +1,31 @@
-import React, { useState } from 'react';
-import { Printer, Receipt as ReceiptIcon } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Ban,
+  Check,
+  Copy,
+  MessageCircle,
+  Printer,
+  Receipt as ReceiptIcon,
+  Share2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import type { Language, Member, Payment, SportPlan } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
+import { formatMoroccanPhoneForWhatsApp } from '@/lib/business-logic';
 import {
-  formatDateTime,
-  formatDisplayDate,
-  formatMAD,
-  getSportDisplayName,
-} from '@/lib/business-logic';
+  buildReceiptData,
+  buildReceiptShareText,
+  buildReceiptWhatsAppUrl,
+} from '@/lib/receipt-text';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 
 interface ReceiptModalProps {
   open: boolean;
@@ -35,195 +44,357 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   member,
   sportsPlans,
   lang,
-  t,
 }) => {
-  const [format, setFormat] = useState<'thermal' | 'a4'>('thermal');
+  const [receiptLang, setReceiptLang] = useState<Language>(lang);
+  const [copied, setCopied] = useState(false);
 
-  if (!payment || !member) return null;
+  useEffect(() => {
+    if (open) {
+      setReceiptLang(lang);
+      setCopied(false);
+    }
+  }, [open, lang]);
 
-  const sportPlan = sportsPlans.find((sp) => sp.id === payment.sportPlanId) ?? null;
-  const sportLabel = getSportDisplayName(sportPlan, lang);
-  const receiptNo = `AKH-R${String(payment.id ?? 0).padStart(4, '0')}`;
+  const sportPlan = useMemo(
+    () =>
+      payment
+        ? sportsPlans.find((sp) => sp.id === payment.sportPlanId) ?? null
+        : null,
+    [payment, sportsPlans]
+  );
+
+  const data = useMemo(
+    () =>
+      payment && member
+        ? buildReceiptData(payment, member, sportPlan, receiptLang)
+        : null,
+    [payment, member, sportPlan, receiptLang]
+  );
+
+  const shareText = useMemo(
+    () =>
+      payment && member
+        ? buildReceiptShareText(payment, member, sportPlan, receiptLang)
+        : '',
+    [payment, member, sportPlan, receiptLang]
+  );
+
+  const waUrl = useMemo(
+    () => buildReceiptWhatsAppUrl(member?.phone || '', shareText),
+    [member?.phone, shareText]
+  );
+
+  const normalizedPhone = member?.phone
+    ? formatMoroccanPhoneForWhatsApp(member.phone)
+    : '';
+
+  if (!payment || !member || !data) return null;
+
+  const isModalAr = lang === 'ar';
+  const isReceiptAr = receiptLang === 'ar';
+  const isVoided = data.isVoided;
+
+  const handleCopy = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = shareText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      toast.success(
+        isModalAr ? 'تم نسخ نص الوصل' : 'Texte du reçu copié'
+      );
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error(
+        isModalAr ? 'تعذر نسخ النص' : 'Impossible de copier le texte'
+      );
+    }
+  };
+
+  const openWhatsAppFallback = () => {
+    const a = document.createElement('a');
+    a.href = waUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Salle de sport Akhlij — ${data.refCode}`,
+          text: shareText,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    openWhatsAppFallback();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={format === 'a4' ? 'max-w-2xl' : 'max-w-md'}>
-        <DialogHeader className="no-print">
-          <DialogTitle className="flex items-center gap-2">
-            <ReceiptIcon className="h-5 w-5 text-emerald-600" />
-            <span>{t.receipt.title}</span>
+      <DialogContent
+        dir={isModalAr ? 'rtl' : 'ltr'}
+        className="max-w-lg max-h-[92dvh] overflow-y-auto p-4 sm:p-6 gap-4 print:max-h-none print:overflow-visible print:border-0 print:shadow-none print:p-0 print:bg-white"
+      >
+        <DialogHeader className="no-print space-y-1">
+          <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
+            {isVoided ? (
+              <Ban className="h-5 w-5 text-[var(--accent-rose)] shrink-0" />
+            ) : (
+              <ReceiptIcon className="h-5 w-5 text-[var(--accent-emerald)] shrink-0" />
+            )}
+            <span>
+              {isVoided
+                ? isModalAr
+                  ? 'إشعار إلغاء الوصل'
+                  : 'Avis d’annulation'
+                : isModalAr
+                  ? 'إرسال الوصل'
+                  : 'Envoyer le reçu'}
+            </span>
           </DialogTitle>
-          <DialogDescription>
-            <span className="font-num">{receiptNo}</span> · {member.fullName}
+          <DialogDescription className="text-xs sm:text-sm">
+            <span className="font-num tabular-nums font-bold" dir="ltr">
+              {data.refCode}
+            </span>{' '}
+            · {member.fullName}
           </DialogDescription>
         </DialogHeader>
 
-        {/* Format Toggle (Thermal 80mm / A4) */}
-        <div className="no-print flex items-center gap-1 rounded-xl bg-slate-100 p-1 w-fit">
-          <button
-            type="button"
-            onClick={() => setFormat('thermal')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              format === 'thermal'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t.receipt.thermalLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => setFormat('a4')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              format === 'a4'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {t.receipt.a4Label}
-          </button>
+        {/* Language Toggle (AR / FR) for preview & outgoing text */}
+        <div className="no-print flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
+            {(['ar', 'fr'] as Language[]).map((opt) => {
+              const active = receiptLang === opt;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => setReceiptLang(opt)}
+                  className={cn(
+                    'rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
+                    active
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  )}
+                >
+                  {opt === 'ar' ? 'العربية' : 'Français'}
+                </button>
+              );
+            })}
+          </div>
+
+          {normalizedPhone ? (
+            <span
+              dir="ltr"
+              className="text-[11px] font-bold text-[var(--text-muted)] font-num tabular-nums"
+            >
+              +{normalizedPhone}
+            </span>
+          ) : (
+            <span className="text-[11px] font-bold text-[var(--accent-amber)]">
+              {isModalAr ? 'لا يوجد رقم هاتف' : 'Aucun téléphone'}
+            </span>
+          )}
         </div>
 
-        {/* Printable Receipt Surface */}
-        <div
-          className={`print-only-portal rounded-2xl border border-slate-200 bg-white text-slate-900 ${
-            format === 'thermal'
-              ? 'print-receipt-thermal mx-auto w-full max-w-[320px] p-5 text-xs'
-              : 'print-receipt-a4 w-full p-8 text-sm'
-          }`}
-        >
-          {/* Header */}
-          <div className="text-center pb-4 border-b border-dashed border-slate-300">
-            <h2 className={format === 'a4' ? 'text-xl font-bold' : 'text-base font-bold'}>
-              الجمعية الرياضية اخليج
-            </h2>
-            <p className="text-slate-600 font-medium">Salle de sport Akhlij</p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              دوار اخليج، أوريكا 42450 · Douar Akhlij, Ourika
-            </p>
-          </div>
-
-          {/* Receipt Meta */}
-          <div className="py-4 space-y-2 border-b border-dashed border-slate-300">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.receiptNumber}</span>
-              <span className="font-num font-bold">{receiptNo}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.paidAt}</span>
-              <span className="font-num">{formatDateTime(payment.paidAt, lang)}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.member}</span>
-              <span className="font-bold text-end">{member.fullName}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.common.memberCode}</span>
-              <span className="font-num font-semibold">{member.memberCode}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.common.phone}</span>
-              <span className="font-num" dir="ltr">
-                {member.phone}
-              </span>
-            </div>
-          </div>
-
-          {/* Subscription Details */}
-          <div className="py-4 space-y-2 border-b border-dashed border-slate-300">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.sport}</span>
-              <span className="font-bold text-end">{sportLabel}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.category}</span>
-              <span className="font-semibold">{t.ageGroups[member.ageGroup]}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.plan}</span>
-              <span className="font-medium">{t.plans[payment.planDuration]}</span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.period}</span>
-              <span className="font-num text-end">
-                {formatDisplayDate(payment.startDate, lang)} → {formatDisplayDate(payment.endDate, lang)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-slate-500">{t.receipt.method}</span>
-              <span>{t.methods[payment.paymentMethod]}</span>
-            </div>
-            {payment.paymentType && payment.paymentType !== 'FULL' && (
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-slate-500">
-                  {lang === 'ar' ? 'نوع الأداء' : 'Type de paiement'}
-                </span>
-                <span className="font-bold">
-                  {payment.paymentType === 'BALANCE_SETTLEMENT'
-                    ? lang === 'ar'
-                      ? 'تسوية الرصيد'
-                      : 'Règlement du solde'
-                    : lang === 'ar'
-                      ? 'دفع جزئي'
-                      : 'Paiement partiel'}
-                </span>
-              </div>
-            )}
-            {typeof payment.planPriceMAD === 'number' &&
-              payment.planPriceMAD !== payment.amountMAD && (
-                <div className="flex items-center justify-between gap-4">
-                  <span className="text-slate-500">
-                    {lang === 'ar' ? 'ثمن الاشتراك المتفق عليه' : 'Prix convenu'}
-                  </span>
-                  <span className="font-num font-semibold">{formatMAD(payment.planPriceMAD)}</span>
-                </div>
-              )}
-            {payment.notes && (
-              <div className="flex items-start justify-between gap-4">
-                <span className="text-slate-500">{t.common.notes}</span>
-                <span className="text-end text-slate-700">{payment.notes}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Total Paid */}
-          <div className="py-4 flex items-center justify-between">
-            <span className="font-bold text-slate-900">{t.receipt.amountPaid}</span>
-            <span
-              className={`font-num font-bold text-emerald-700 ${
-                format === 'a4' ? 'text-2xl' : 'text-lg'
-              }`}
-            >
-              {formatMAD(payment.amountMAD)}
+        {/* Voided Warning Banner */}
+        {isVoided && (
+          <div className="no-print flex items-center gap-2 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--accent-rose)]">
+            <Ban className="h-4 w-4 shrink-0" />
+            <span>
+              {isModalAr
+                ? 'ملغى — هذا الوصل غير صالح كإثبات للأداء'
+                : 'Annulé — Ce reçu n’est plus valable comme justificatif'}
             </span>
           </div>
+        )}
 
-          {format === 'a4' && (
-            <div className="mt-8 pt-6 border-t border-slate-200 flex items-end justify-between text-xs text-slate-500">
-              <span>{t.receipt.footerNote}</span>
-              <div className="text-center min-w-[140px]">
-                <div className="h-12 border-b border-dashed border-slate-300 mb-1" />
-                <span>{t.receipt.signature}</span>
-              </div>
-            </div>
-          )}
-
-          {format === 'thermal' && (
-            <p className="text-center text-[10px] text-slate-500 pt-2 border-t border-dashed border-slate-300 leading-relaxed">
-              {t.receipt.footerNote}
-            </p>
-          )}
+        {/* Live WhatsApp Message Text Preview */}
+        <div className="no-print space-y-1.5">
+          <p className="text-[11px] font-bold text-[var(--text-muted)]">
+            {isModalAr ? 'معاينة رسالة واتساب' : 'Aperçu du message WhatsApp'}
+          </p>
+          <pre
+            dir={isReceiptAr ? 'rtl' : 'ltr'}
+            className={cn(
+              'whitespace-pre-wrap break-words rounded-2xl border p-4 text-[13px] sm:text-sm leading-relaxed font-sans',
+              isVoided
+                ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/30 text-[var(--text-primary)]'
+                : 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/25 text-[var(--text-primary)]'
+            )}
+          >
+            {shareText}
+          </pre>
         </div>
 
-        <DialogFooter className="no-print">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t.common.close}
+        {/* Clean Single-Receipt Print/PDF Layout (separate from monthly A4 report) */}
+        <div
+          dir={isReceiptAr ? 'rtl' : 'ltr'}
+          className="print-only-portal print-receipt-a4 hidden print:block mx-auto w-full max-w-[420px] rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 text-sm space-y-4"
+        >
+          <div className="text-center pb-3 border-b border-dashed border-slate-300 space-y-1">
+            <h2 className="text-lg font-extrabold tracking-tight" dir="ltr">
+              {data.gymName}
+            </h2>
+            <p className="text-xs text-slate-500">
+              دوار اخليج، أوريكا · Douar Akhlij, Ourika
+            </p>
+            {isVoided && (
+              <p className="mt-2 inline-block rounded-full border border-rose-300 bg-rose-50 px-3 py-0.5 text-xs font-extrabold text-rose-700">
+                {isReceiptAr ? 'ملغى' : 'Annulé'}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2 text-sm">
+            <p className="font-bold">
+              {isReceiptAr
+                ? `السلام عليكم ${data.memberName}،`
+                : `Bonjour ${data.memberName},`}
+            </p>
+            <p className="text-slate-600 text-xs">
+              {isVoided
+                ? isReceiptAr
+                  ? 'هاد الوصل تم إلغاؤه وما بقاش صالح كإثبات للأداء.'
+                  : 'Ce reçu a été annulé et n’est plus valable comme justificatif de paiement.'
+                : isReceiptAr
+                  ? 'توصلنا بأداء الاشتراك ديالك في القاعة:'
+                  : 'Nous avons bien reçu votre paiement :'}
+            </p>
+          </div>
+
+          <div className="space-y-2 py-3 border-y border-dashed border-slate-300 text-xs sm:text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-slate-500">
+                {isReceiptAr ? 'الخدمة' : 'Service'}
+              </span>
+              <span className="font-bold text-end">{data.serviceLabel}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500">
+                {isVoided
+                  ? isReceiptAr
+                    ? 'المبلغ الملغى'
+                    : 'Montant annulé'
+                  : isReceiptAr
+                    ? 'المبلغ'
+                    : 'Montant'}
+              </span>
+              <span
+                dir="ltr"
+                className={cn(
+                  'font-extrabold tabular-nums text-base',
+                  isVoided ? 'line-through text-rose-700' : 'text-emerald-700'
+                )}
+              >
+                {data.amountText} {isReceiptAr ? 'درهم' : 'DH'}
+              </span>
+            </div>
+            {!isVoided && (
+              <>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">
+                    {isReceiptAr ? 'صالح إلى غاية' : 'Valide jusqu’au'}
+                  </span>
+                  <span dir="ltr" className="font-bold tabular-nums">
+                    {data.planEndDate}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-500">
+                    {isReceiptAr ? 'التأمين السنوي' : 'Assurance annuelle'}
+                  </span>
+                  <span className="font-semibold text-end">
+                    {data.insuranceText.replace(/[\u2066\u2069]/g, '')}
+                  </span>
+                </div>
+              </>
+            )}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500">
+                {isReceiptAr ? 'المرجع' : 'Référence'}
+              </span>
+              <span dir="ltr" className="font-bold tabular-nums">
+                {data.refCode} • {data.txDate}
+              </span>
+            </div>
+          </div>
+
+          <p className="text-center text-xs font-semibold text-slate-600 pt-1">
+            {isVoided
+              ? isReceiptAr
+                ? 'لأي استفسار، مرحبا بك فمكتب الاستقبال.'
+                : 'Pour toute information, veuillez passer à l’accueil.'
+              : isReceiptAr
+                ? 'مرحبا بك فالقاعة فأي وقت!'
+                : 'Bienvenue à la salle à tout moment !'}
+          </p>
+        </div>
+
+        {/* Action Buttons: WhatsApp, Share, Copy, Print/PDF */}
+        <div className="no-print grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+          <Button
+            asChild
+            variant="whatsapp"
+            className="h-11 rounded-xl font-extrabold text-xs sm:text-sm col-span-2 sm:col-span-1"
+          >
+            <a href={waUrl} target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>WhatsApp</span>
+            </a>
           </Button>
-          <Button onClick={() => window.print()}>
-            <Printer className="h-4 w-4" />
-            <span>{t.receipt.printNow}</span>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+            onClick={() => void handleShare()}
+          >
+            <Share2 className="h-4 w-4 shrink-0" />
+            <span>{isModalAr ? 'مشاركة' : 'Partager'}</span>
           </Button>
-        </DialogFooter>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+            onClick={() => void handleCopy()}
+          >
+            {copied ? (
+              <Check className="h-4 w-4 shrink-0 text-[var(--accent-emerald)]" />
+            ) : (
+              <Copy className="h-4 w-4 shrink-0" />
+            )}
+            <span>{isModalAr ? 'نسخ' : 'Copier'}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 rounded-xl font-bold text-xs sm:text-sm"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-4 w-4 shrink-0" />
+            <span>{isModalAr ? 'طباعة / PDF' : 'PDF'}</span>
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
