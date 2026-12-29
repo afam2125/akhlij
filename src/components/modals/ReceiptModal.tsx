@@ -258,11 +258,16 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     : 'Envoyer le reçu'}
               </span>
             </DialogTitle>
-            <DialogDescription className="text-xs sm:text-sm">
+            <DialogDescription className="text-xs sm:text-sm flex flex-wrap items-center gap-1.5">
               <span className="font-num tabular-nums font-bold" dir="ltr">
                 {data.refCode}
-              </span>{' '}
-              · {member.fullName}
+              </span>
+              <span>· {member.fullName}</span>
+              {payment.isDemo && (
+                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                  TEST
+                </span>
+              )}
             </DialogDescription>
           </DialogHeader>
 

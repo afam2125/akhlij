@@ -542,7 +542,96 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                 {t.payments.emptyLedger}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {!readOnly && (
+                  <div className="sm:hidden divide-y divide-[var(--border-line)]">
+                    {filteredPayments.map((p) => {
+                      const member = memberMap.get(p.memberId);
+                      const sp = planMap.get(p.sportPlanId);
+                      const receiptNo = `AKH-R${String(p.id ?? 0).padStart(4, "0")}`;
+                      const isVoided = Boolean(p.voidedAt);
+                      const payLabel = `${receiptNo} — ${member?.fullName ?? (p.notes?.trim() || "—")} (${formatMAD(p.amountMAD)})`;
+                      return (
+                        <div
+                          key={`mp-${p.id}`}
+                          className={cn("p-3.5 space-y-2.5", isVoided && "opacity-65")}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className={cn("text-sm font-extrabold text-[var(--text-primary)]", isVoided && "line-through")}>
+                                  {member?.fullName ?? (p.notes?.trim() || "—")}
+                                </p>
+                                {p.isDemo && (
+                                  <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                    TEST
+                                  </span>
+                                )}
+                                {isVoided && (
+                                  <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                    {lang === "ar" ? "ملغى / ANNULÉ" : "ANNULÉ"}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                <span className="font-num tabular-nums" dir="ltr">{receiptNo}</span>
+                                {" · "}
+                                {p.isInsurance
+                                  ? lang === "ar"
+                                    ? "التأمين السنوي"
+                                    : "Assurance annuelle"
+                                  : getSportDisplayName(sp, lang)}
+                                {" · "}
+                                {t.methods[p.paymentMethod]}
+                              </p>
+                            </div>
+                            <span
+                              dir="ltr"
+                              className={cn(
+                                "font-num tabular-nums text-sm font-black shrink-0",
+                                isVoided ? "line-through text-[var(--text-muted)]" : "text-[var(--accent-volt)]"
+                              )}
+                            >
+                              {formatMAD(p.amountMAD)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-line)]">
+                            <span className="font-num tabular-nums text-[11px] text-[var(--text-muted)]">
+                              {formatDateTime(p.paidAt, lang)}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {member && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-9 px-3 text-xs font-extrabold rounded-xl"
+                                  onClick={() => onPrintReceipt(p, member)}
+                                >
+                                  <Receipt className="h-3.5 w-3.5" />
+                                  <span>{lang === "ar" ? "إرسال الوصل" : "Envoyer le reçu"}</span>
+                                </Button>
+                              )}
+                              {!isVoided && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-9 w-9 text-[var(--text-muted)] hover:text-[var(--accent-rose)] hover:bg-[var(--accent-rose-soft)]"
+                                  onClick={() => handleOpenVoidPayment(p, payLabel)}
+                                  aria-label={lang === "ar" ? "إلغاء العملية" : "Annuler"}
+                                >
+                                  <Ban className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              <div className={cn("overflow-x-auto", !readOnly && "hidden sm:block")}>
                 <table className="w-full text-[15px]">
                   <thead className="bg-[var(--bg-surface-2)] border-b border-[var(--border-line)] text-xs uppercase tracking-wide text-[var(--text-muted)]">
                     <tr>
@@ -642,13 +731,16 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                             <div className="inline-flex items-center gap-1.5">
                               {member && (
                                 <Button
+                                  type="button"
                                   variant="outline"
                                   size="sm"
                                   className="h-9 px-3 text-xs font-bold rounded-xl"
                                   onClick={() => onPrintReceipt(p, member)}
+                                  title={lang === 'ar' ? 'إرسال الوصل' : 'Envoyer le reçu'}
+                                  aria-label={lang === 'ar' ? 'إرسال الوصل' : 'Envoyer le reçu'}
                                 >
                                   <Receipt className="h-3.5 w-3.5" />
-                                  <span>{t.payments.receiptBtn}</span>
+                                  <span>{lang === 'ar' ? 'إرسال الوصل' : 'Envoyer le reçu'}</span>
                                 </Button>
                               )}
                               {!isVoided && (
@@ -671,6 +763,7 @@ export const PaymentsBackupView: React.FC<PaymentsBackupViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </Card>
         </TabsContent>

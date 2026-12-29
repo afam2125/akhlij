@@ -365,7 +365,81 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
           {memberPayments.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)] py-3">{t.members.noPayments}</p>
           ) : (
-            <div className="rounded-xl border border-[var(--border-line)] overflow-x-auto bg-[var(--bg-surface-2)]/40">
+            <>
+              {!readOnly && (
+                <div className="sm:hidden space-y-2">
+                  {memberPayments.map((p) => {
+                    const sp = planMap.get(p.sportPlanId);
+                    const isVoided = Boolean(p.voidedAt);
+                    return (
+                      <div
+                        key={`m-${p.id}`}
+                        className={`rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/45 p-3 space-y-2 ${
+                          isVoided ? "opacity-65" : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`text-sm font-extrabold text-[var(--text-primary)] ${isVoided ? "line-through" : ""}`}>
+                                {p.isInsurance
+                                  ? isAr
+                                    ? "التأمين السنوي"
+                                    : "Assurance annuelle"
+                                  : getSportDisplayName(sp, lang)}
+                              </span>
+                              {p.isDemo && (
+                                <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                  TEST
+                                </span>
+                              )}
+                              {p.isInsurance ? (
+                                <span className="rounded-md border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-emerald)]">
+                                  {isAr ? "تأمين" : "Assurance"}
+                                </span>
+                              ) : (
+                                <PaymentTypeBadge paymentType={p.paymentType} lang={lang} />
+                              )}
+                              {isVoided && (
+                                <span className="rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
+                                  {isAr ? "ملغى / ANNULÉ" : "ANNULÉ"}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                              {t.plans[p.planDuration]} ·{" "}
+                              <span className="font-num tabular-nums" dir="ltr">
+                                {formatDisplayDate(p.startDate, lang)} → {formatDisplayDate(p.endDate, lang)}
+                              </span>
+                            </p>
+                          </div>
+                          <span
+                            dir="ltr"
+                            className={`font-num tabular-nums text-sm font-black shrink-0 ${
+                              isVoided ? "line-through text-[var(--text-muted)]" : "text-[var(--accent-volt)]"
+                            }`}
+                          >
+                            {formatMAD(p.amountMAD)}
+                          </span>
+                        </div>
+                        <div className="flex justify-end pt-1 border-t border-[var(--border-line)]">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onPrintReceipt(p, member)}
+                            className="h-9 px-3 rounded-xl text-xs font-extrabold text-[var(--accent-volt)]"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            <span>{isAr ? "إرسال الوصل" : "Envoyer le reçu"}</span>
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            <div className={`${!readOnly ? "hidden sm:block " : ""}rounded-xl border border-[var(--border-line)] overflow-x-auto bg-[var(--bg-surface-2)]/40`}>
               <table className="w-full text-sm">
                 <thead className="bg-[var(--bg-surface-2)] text-[var(--text-muted)] border-b border-[var(--border-line)]">
                   <tr>
@@ -396,6 +470,11 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                                   : 'Assurance annuelle'
                                 : getSportDisplayName(sp, lang)}
                             </span>
+                            {p.isDemo && (
+                              <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
+                                TEST
+                              </span>
+                            )}
                             {p.isInsurance ? (
                               <span className="rounded-md border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-emerald)]">
                                 {isAr ? 'تأمين' : 'Assurance'}
@@ -427,13 +506,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                         </td>
                         <td className="py-3 px-3 text-end whitespace-nowrap">
                           <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => onPrintReceipt(p, member)}
+                            title={isAr ? 'إرسال الوصل' : 'Envoyer le reçu'}
+                            aria-label={isAr ? 'إرسال الوصل' : 'Envoyer le reçu'}
                             className="h-8 px-2.5 text-xs font-bold text-[var(--accent-volt)]"
                           >
                             <Receipt className="h-3.5 w-3.5" />
-                            <span>{t.payments.receiptBtn}</span>
+                            <span>{isAr ? 'إرسال الوصل' : 'Envoyer le reçu'}</span>
                           </Button>
                         </td>
                       </tr>
@@ -442,6 +524,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
 

@@ -1751,10 +1751,13 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                             <div className="inline-flex items-center justify-end gap-1.5">
                               {row.kind === 'in' && row.member && (
                                 <Button
+                                  type="button"
                                   variant="outline"
                                   size="sm"
                                   className="h-9 px-3 text-xs font-bold rounded-xl"
                                   onClick={() => onPrintReceipt(row.payment, row.member!)}
+                                  title={isAr ? 'إرسال الوصل' : 'Envoyer le reçu'}
+                                  aria-label={isAr ? 'إرسال الوصل' : 'Envoyer le reçu'}
                                 >
                                   <Receipt className="h-3.5 w-3.5" />
                                   <span>{t.payments.receiptBtn}</span>
