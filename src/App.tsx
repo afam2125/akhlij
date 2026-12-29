@@ -218,7 +218,7 @@ export default function App() {
         setAuthenticated(true);
         setLoginError(null);
         if (user.role === 'owner' && !roleResolvedRef.current) {
-          setActiveView('reports');
+          setActiveView('dashboard');
         }
         roleResolvedRef.current = true;
         setAuthChecked(true);
@@ -250,7 +250,7 @@ export default function App() {
       setUserRole(user.role);
       setAuthenticated(true);
       setAccessKeyInput('');
-      setActiveView(user.role === 'owner' ? 'reports' : 'dashboard');
+      setActiveView('dashboard');
       roleResolvedRef.current = true;
       await refreshFromD1();
     } catch (err) {
@@ -388,7 +388,7 @@ export default function App() {
     { id: 'settings', label: t.nav.settings, shortLabel: lang === 'ar' ? 'الأثمنة' : 'Tarifs', Icon: SlidersHorizontal },
   ];
   const navItems = isOwner
-    ? allNavItems.filter((item) => item.id !== 'checkin')
+    ? allNavItems.filter((item) => item.id === 'dashboard')
     : allNavItems.filter((item) => item.id !== 'audit');
 
   // Mobile sticky frosted-glass bottom tab bar (1-thumb views)
@@ -720,7 +720,8 @@ export default function App() {
               </p>
             </div>
 
-            {/* Global Command Search (`/` or `Ctrl+K`) */}
+            {/* Global Command Search (`/` or `Ctrl+K`) — hidden on Owner executive overview */}
+            {!isOwner && (
             <div ref={searchBoxRef} role="search" className="relative flex-1 max-w-md min-w-0">
               <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
@@ -870,6 +871,7 @@ export default function App() {
                 )}
               </AnimatePresence>
             </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -878,7 +880,7 @@ export default function App() {
                 className="hidden sm:inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-xs font-extrabold text-[var(--accent-cyan)] whitespace-nowrap"
               >
                 <Eye className="h-4 w-4 shrink-0" />
-                <span>{lang === 'ar' ? 'مراقبة فقط · المالك' : 'Lecture seule · Propriétaire'}</span>
+                <span>{lang === 'ar' ? 'المالك' : 'Propriétaire'}</span>
               </span>
             ) : (
               <Button
@@ -906,7 +908,7 @@ export default function App() {
         </header>
 
         {/* Active View Viewport */}
-        <main className="no-print pb-mobile-nav flex-1 min-w-0 overflow-x-hidden p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto">
+        <main className={cn("no-print flex-1 min-w-0 overflow-x-hidden p-4 sm:p-6 lg:p-8 max-w-[1460px] w-full mx-auto", isOwner ? "pb-6" : "pb-mobile-nav")}>
           {isOffline && (
             <div
               role="status"
@@ -1112,7 +1114,8 @@ export default function App() {
         </main>
       </div>
 
-      {/* Frosted-Glass Sticky Bottom Tab Bar for Mobile */}
+      {/* Frosted-Glass Sticky Bottom Tab Bar for Mobile (Gérant only) */}
+      {bottomNavItems.length > 1 && (
       <nav
         aria-label="Mobile navigation"
         className={cn(
@@ -1149,6 +1152,7 @@ export default function App() {
           );
         })}
       </nav>
+      )}
 
       {/* Quick Renew Member Picker Dialog */}
       <Dialog open={quickRenewPickerOpen} onOpenChange={setQuickRenewPickerOpen}>

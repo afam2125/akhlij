@@ -919,12 +919,6 @@ async function handleSoftVoid(
   }
 
   if (entityType === "closeout") {
-    if (role !== "owner") {
-      return json(
-        { ok: false, error: "Only OWNER_KEY can void a closed period" },
-        403
-      );
-    }
     const existing = await db
       .prepare("SELECT * FROM closeouts WHERE id = ? AND gym_id = ?")
       .bind(id, gymId)

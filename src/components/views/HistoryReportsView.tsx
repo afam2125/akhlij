@@ -1494,9 +1494,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                       <th className="py-3.5 px-4 text-end font-bold">{t.reports.colReal}</th>
                       <th className="py-3.5 px-4 text-center font-bold">{t.reports.colVariance}</th>
                       <th className="py-3.5 px-4 text-start font-bold">{t.reports.colNotes}</th>
-                      {isOwner && (
-                        <th className="py-3.5 px-4 text-end font-bold">{t.common.actions}</th>
-                      )}
+                      <th className="py-3.5 px-4 text-end font-bold">{t.common.actions}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border-line)]">
@@ -1578,8 +1576,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                               </p>
                             )}
                           </td>
-                          {isOwner && (
-                            <td className="py-3.5 px-4 text-end whitespace-nowrap">
+                          <td className="py-3.5 px-4 text-end whitespace-nowrap">
                               {!isVoided ? (
                                 <Button
                                   type="button"
@@ -1601,7 +1598,6 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                                 <span className="text-xs text-[var(--text-muted)]">—</span>
                               )}
                             </td>
-                          )}
                         </tr>
                       );
                     })}
@@ -1763,7 +1759,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                                   <span>{t.payments.receiptBtn}</span>
                                 </Button>
                               )}
-                              {isOwner && !isVoided && (
+                              {!isVoided && (
                                 <Button
                                   type="button"
                                   variant="outline"
@@ -1784,7 +1780,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
                                   <span>{isAr ? 'إلغاء' : 'Annuler'}</span>
                                 </Button>
                               )}
-                              {!(row.kind === 'in' && row.member) && !(isOwner && !isVoided) && (
+                              {!(row.kind === 'in' && row.member) && isVoided && (
                                 <span className="text-sm text-[var(--text-muted)]">—</span>
                               )}
                             </div>

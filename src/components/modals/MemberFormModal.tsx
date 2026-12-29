@@ -315,7 +315,7 @@ export const MemberFormModal: React.FC<MemberFormModalProps> = ({
           ageGroup,
           sportPlanId: finalPlanId,
           cinOrGuardianNote: cinOrGuardianNote.trim() || undefined,
-          insurancePaidUntil: insurancePaidUntil.trim() || null,
+          insurancePaidUntil: collectInsuranceNow ? null : insurancePaidUntil.trim() || null,
           photoBase64,
           status: includePlan ? 'active' : 'none',
           createdAt: new Date().toISOString(),

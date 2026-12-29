@@ -299,7 +299,7 @@ async function handleUpdateStaff(
     return json({ ok: false, error: "Invalid or missing access key" }, 401);
   }
   if (role !== "owner") {
-    return json({ ok: false, error: "Only OWNER_KEY can edit staff members or salaries" }, 403);
+    return json({ ok: false, error: "Only OWNER_KEY can edit staff base salaries" }, 403);
   }
 
   let body: Record<string, unknown>;

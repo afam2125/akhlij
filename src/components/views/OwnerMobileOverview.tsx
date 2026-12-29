@@ -1,44 +1,46 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Banknote,
   Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
+  Lock,
   Pencil,
   RotateCcw,
-  Search,
-  ShieldAlert,
   SlidersHorizontal,
   TrendingDown,
   TrendingUp,
+  UserCog,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type {
   DataScopeFilter,
   Expense,
   Language,
-  MemberFilterPreset,
   MemberWithSummary,
   Payment,
   SportPlan,
+  StaffMember,
 } from '@/types/gym';
-import { formatRemainingLabel, type Translations } from '@/lib/i18n';
+import type { Translations } from '@/lib/i18n';
 import {
-  BADGE_COLOR_STYLES,
   formatLocalDate,
   formatMAD,
   getSportDisplayName,
-  normalizePhoneForCompare,
   roundMAD,
   todayISO,
 } from '@/lib/business-logic';
 import { computeExpenseBucketsSummary } from '@/lib/expense-buckets';
 import { getInsuranceStatus } from '@/lib/insurance';
+import {
+  createStaffInD1,
+  fetchStaffFromD1,
+  updateStaffInD1,
+} from '@/lib/d1-api';
 import {
   getSavedMonthlyCashGoal,
   saveMonthlyCashGoal,
@@ -48,7 +50,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/select-native';
-import { MemberAvatar } from '@/components/shared/MemberAvatar';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
 import { cn } from '@/lib/utils';
 
@@ -117,6 +118,20 @@ function matchesScope(isDemo: boolean | undefined, scope: DataScopeFilter): bool
   return true;
 }
 
+function isGerantRole(roleText: string): boolean {
+  const norm = roleText
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return (
+    norm.includes('gerant') ||
+    norm.includes('gerance') ||
+    norm.includes('manager') ||
+    norm.includes('مسير') ||
+    norm.includes('مدير')
+  );
+}
+
 interface OwnerMobileOverviewProps {
   members: MemberWithSummary[];
   payments: Payment[];
@@ -124,8 +139,6 @@ interface OwnerMobileOverviewProps {
   sportsPlans: SportPlan[];
   lang: Language;
   t: Translations;
-  onOpenMemberDetail: (member: MemberWithSummary) => void;
-  onNavigateMembers: (preset?: MemberFilterPreset) => void;
 }
 
 export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
@@ -135,8 +148,6 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
   sportsPlans,
   lang,
   t,
-  onOpenMemberDetail,
-  onNavigateMembers,
 }) => {
   const isAr = lang === 'ar';
   const currentMonth = useMemo(() => todayISO().slice(0, 7), []);
@@ -145,9 +156,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [sportFilter, setSportFilter] = useState<string>('all');
   const [scopeFilter, setScopeFilter] = useState<DataScopeFilter>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
   const [filterOpen, setFilterOpen] = useState<boolean>(false);
-  const [showBreakdown, setShowBreakdown] = useState<boolean>(false);
 
   // Configurable monthly goal synced with ReportsGamificationStrip storage key
   const [goalMAD, setGoalMAD] = useState<number>(() =>
@@ -158,12 +167,58 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
     String(getSavedMonthlyCashGoal(DEFAULT_GYM_SCOPE_ID, 'all'))
   );
 
+  // Gérant base salary state (fetched from D1 /api/staff — zero localStorage)
+  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [staffLoading, setStaffLoading] = useState<boolean>(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [selectedGerantId, setSelectedGerantId] = useState<string>('');
+  const [editingSalary, setEditingSalary] = useState<boolean>(false);
+  const [salaryDraft, setSalaryDraft] = useState<string>('');
+  const [newGerantName, setNewGerantName] = useState<string>('');
+  const [newGerantSalary, setNewGerantSalary] = useState<string>('');
+  const [savingSalary, setSavingSalary] = useState<boolean>(false);
+
   useEffect(() => {
     const saved = getSavedMonthlyCashGoal(DEFAULT_GYM_SCOPE_ID, scopeFilter);
     setGoalMAD(saved);
     setGoalDraft(String(saved));
     setEditingGoal(false);
   }, [scopeFilter]);
+
+  const loadStaff = useCallback(
+    async (monthKey: string) => {
+      setStaffLoading(true);
+      setStaffError(null);
+      try {
+        const res = await fetchStaffFromD1(monthKey);
+        setStaffList(res.staff);
+      } catch (err) {
+        setStaffError(
+          err instanceof Error
+            ? err.message
+            : isAr
+              ? 'تعذر تحميل راتب المسير'
+              : 'Impossible de charger le salaire du gérant'
+        );
+      } finally {
+        setStaffLoading(false);
+      }
+    },
+    [isAr]
+  );
+
+  useEffect(() => {
+    void loadStaff(selectedMonth);
+  }, [selectedMonth, loadStaff]);
+
+  const gerantMember = useMemo(() => {
+    if (staffList.length === 0) return null;
+    if (selectedGerantId) {
+      const explicit = staffList.find((s) => String(s.id) === selectedGerantId);
+      if (explicit) return explicit;
+    }
+    return staffList.find((s) => isGerantRole(s.role)) ?? staffList[0] ?? null;
+  }, [staffList, selectedGerantId]);
 
   const handleSaveGoal = () => {
     const numeric = Number(goalDraft.replace(',', '.'));
@@ -179,17 +234,83 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
     setEditingGoal(false);
   };
 
+  const handleSaveGerantSalary = async () => {
+    if (!gerantMember) return;
+    const numeric = Number(salaryDraft.replace(',', '.'));
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      toast.error(isAr ? 'مبلغ الراتب غير صالح' : 'Montant du salaire invalide');
+      return;
+    }
+    setSavingSalary(true);
+    try {
+      await updateStaffInD1({
+        id: gerantMember.id,
+        monthlySalary: roundMAD(numeric),
+      });
+      toast.success(
+        isAr ? 'تم تحديث راتب المسير الأساسي' : 'Salaire de base du gérant mis à jour'
+      );
+      setEditingSalary(false);
+      await loadStaff(selectedMonth);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذر تحديث الراتب'
+            : 'Erreur lors de la mise à jour'
+      );
+    } finally {
+      setSavingSalary(false);
+    }
+  };
+
+  const handleCreateGerant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = newGerantName.trim();
+    const numeric = Number(newGerantSalary.replace(',', '.'));
+    if (!trimmedName) {
+      toast.error(isAr ? 'اسم المسير مطلوب' : 'Le nom du gérant est requis');
+      return;
+    }
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      toast.error(isAr ? 'مبلغ الراتب غير صالح' : 'Montant du salaire invalide');
+      return;
+    }
+    setSavingSalary(true);
+    try {
+      const created = await createStaffInD1({
+        name: trimmedName,
+        role: isAr ? 'مسير' : 'Gérant',
+        monthlySalary: roundMAD(numeric),
+      });
+      setSelectedGerantId(String(created.id));
+      setNewGerantName('');
+      setNewGerantSalary('');
+      toast.success(
+        isAr ? 'تم تحديد راتب المسير الأساسي' : 'Salaire de base du gérant enregistré'
+      );
+      await loadStaff(selectedMonth);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذر حفظ راتب المسير'
+            : 'Erreur lors de l’enregistrement'
+      );
+    } finally {
+      setSavingSalary(false);
+    }
+  };
+
   const hasNonDefaultFilters =
-    selectedMonth !== currentMonth ||
-    sportFilter !== 'all' ||
-    scopeFilter !== 'all' ||
-    searchQuery.trim().length > 0;
+    selectedMonth !== currentMonth || sportFilter !== 'all' || scopeFilter !== 'all';
 
   const activeFilterCount =
     (selectedMonth !== currentMonth ? 1 : 0) +
     (sportFilter !== 'all' ? 1 : 0) +
-    (scopeFilter !== 'all' ? 1 : 0) +
-    (searchQuery.trim().length > 0 ? 1 : 0);
+    (scopeFilter !== 'all' ? 1 : 0);
 
   const scopedMembers = useMemo(() => {
     return members.filter((m) => {
@@ -235,7 +356,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
     [monthPayments, monthExpenses]
   );
 
-  // Member counts & deltas
+  // Aggregate counts only (zero member names exposed on Owner home)
   const memberStats = useMemo(() => {
     const activeCount = scopedMembers.filter((m) => m.computedStatus === 'active').length;
     const newThisMonth = scopedMembers.filter(
@@ -246,7 +367,6 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
     const uninsuredCount = scopedMembers.filter(
       (m) => getInsuranceStatus(m.insurancePaidUntil).status === 'expired'
     ).length;
-    const debtorsCount = scopedMembers.filter((m) => m.balanceDueMAD > 0).length;
 
     return {
       activeCount,
@@ -254,7 +374,6 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
       expiredCount,
       expiringCount,
       uninsuredCount,
-      debtorsCount,
     };
   }, [scopedMembers, selectedMonth]);
 
@@ -264,7 +383,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
 
   const healthTier = useMemo<'excellent' | 'good' | 'attention'>(() => {
     if (finance.realProfitMAD < 0) return 'attention';
-    if (goalPctRaw >= 80) return 'excellent';
+    if (goalPctRaw >= 80 && finance.realProfitMAD > 0) return 'excellent';
     if (goalPctRaw >= 50) return 'good';
     return 'attention';
   }, [finance.realProfitMAD, goalPctRaw]);
@@ -297,75 +416,6 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
     };
   }, [healthTier, isAr]);
 
-  // Revenue by sport (compact stacked horizontal bars, zero sideways scroll)
-  const revenueBySport = useMemo(() => {
-    const totals = new Map<number, number>();
-    for (const p of monthPayments) {
-      const spId = p.sportPlanId ?? memberSportMap.get(p.memberId);
-      if (!spId) continue;
-      totals.set(spId, roundMAD((totals.get(spId) ?? 0) + Number(p.amountMAD || 0)));
-    }
-    const items = sportsPlans
-      .map((plan) => {
-        const amount = plan.id != null ? (totals.get(plan.id) ?? 0) : 0;
-        const badgeStyle = BADGE_COLOR_STYLES[plan.colorBadge] ?? BADGE_COLOR_STYLES.emerald;
-        return {
-          id: plan.id,
-          name: getSportDisplayName(plan, lang),
-          amount,
-          color: badgeStyle.hex,
-        };
-      })
-      .filter((x) => x.amount > 0)
-      .sort((a, b) => b.amount - a.amount);
-
-    const maxAmount = items.reduce((m, x) => Math.max(m, x.amount), 0);
-    return items.map((item) => ({
-      ...item,
-      pct: maxAmount > 0 ? Math.max(6, Math.round((item.amount / maxAmount) * 100)) : 0,
-    }));
-  }, [monthPayments, memberSportMap, sportsPlans, lang]);
-
-  // Stacked expense breakdown bars
-  const maxExpenseBucket = Math.max(
-    finance.operatingMAD,
-    finance.staffMAD,
-    finance.ownerWithdrawalMAD,
-    1
-  );
-
-  // Compact attention list (no horizontal scrolling table)
-  const attentionList = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const qPhone = normalizePhoneForCompare(searchQuery);
-
-    return scopedMembers
-      .filter((m) => {
-        const needsAttention =
-          m.computedStatus === 'expiring' ||
-          m.computedStatus === 'expired' ||
-          m.balanceDueMAD > 0;
-        if (!q && !needsAttention) return false;
-        if (!q) return true;
-        const sportName = getSportDisplayName(m.sportPlan, lang).toLowerCase();
-        return (
-          m.fullName.toLowerCase().includes(q) ||
-          m.memberCode.toLowerCase().includes(q) ||
-          m.phone.toLowerCase().includes(q) ||
-          sportName.includes(q) ||
-          (qPhone.length >= 3 && normalizePhoneForCompare(m.phone).includes(qPhone))
-        );
-      })
-      .sort((a, b) => {
-        const rank = (m: MemberWithSummary) =>
-          m.balanceDueMAD > 0 ? 0 : m.computedStatus === 'expired' ? 1 : m.computedStatus === 'expiring' ? 2 : 3;
-        const r = rank(a) - rank(b);
-        if (r !== 0) return r;
-        return (a.daysRemaining ?? 999) - (b.daysRemaining ?? 999);
-      })
-      .slice(0, 5);
-  }, [scopedMembers, searchQuery, lang]);
-
   const monthLabel = formatMonthLabel(selectedMonth, lang);
   const activeSportName =
     sportFilter !== 'all'
@@ -375,20 +425,27 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         })()
       : '';
 
-  const ringRadius = 34;
+  const ringRadius = 33;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - goalPctClamped / 100);
+
+  const gerantPaidPct =
+    gerantMember && gerantMember.monthlySalary > 0
+      ? Math.max(
+          0,
+          Math.min(100, Math.round((gerantMember.paidThisMonth / gerantMember.monthlySalary) * 100))
+        )
+      : 0;
 
   const resetFilters = () => {
     setSelectedMonth(currentMonth);
     setSportFilter('all');
     setScopeFilter('all');
-    setSearchQuery('');
   };
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden space-y-4 pb-2">
-      {/* Top Row: Clean 2-line Greeting + Month Pill + Compact Filter Button */}
+    <div className="w-full max-w-xl mx-auto overflow-x-hidden space-y-3.5 pb-4">
+      {/* Compact Top Bar: Greeting + Month Pill + Single Filter Button */}
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0 flex-1">
           <h1 className="text-[19px] font-black tracking-tight text-[var(--text-primary)] leading-snug truncate">
@@ -415,7 +472,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
               </span>
             )}
             {activeSportName && (
-              <span className="inline-flex items-center max-w-[140px] truncate rounded-full border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--text-secondary)]">
+              <span className="inline-flex items-center max-w-[130px] truncate rounded-full border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--text-secondary)]">
                 {activeSportName}
               </span>
             )}
@@ -446,21 +503,19 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         </button>
       </div>
 
-      {/* 2x2 Native App Owner KPI Grid (immediately above the fold) */}
+      {/* Above-the-Fold 2x2 KPI Grid */}
       <div className="grid grid-cols-2 gap-3 w-full">
         {/* 1. Real Net Profit */}
-        <button
-          type="button"
-          onClick={() => setShowBreakdown((v) => !v)}
+        <div
           className={cn(
-            'min-w-0 text-start rounded-2xl border p-3.5 transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-2',
+            'min-w-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-2',
             finance.realProfitMAD >= 0
               ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/50'
               : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/60'
           )}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)] line-clamp-2">
+            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
               {isAr ? 'صافي الربح الحقيقي' : 'Bénéfice réel'}
             </span>
             <span
@@ -482,7 +537,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[19px] font-black leading-none tracking-tight truncate',
+                'font-num tabular-nums text-[20px] font-black leading-none tracking-tight truncate',
                 finance.realProfitMAD >= 0
                   ? 'text-[var(--accent-emerald)]'
                   : 'text-[var(--accent-rose)]'
@@ -496,21 +551,19 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
               {isAr ? 'بعد المصاريف والرواتب' : 'Après charges & salaires'}
             </p>
           </div>
-        </button>
+        </div>
 
         {/* 2. Cash Remaining in Drawer */}
-        <button
-          type="button"
-          onClick={() => setShowBreakdown((v) => !v)}
+        <div
           className={cn(
-            'min-w-0 text-start rounded-2xl border p-3.5 transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-2',
+            'min-w-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-2',
             finance.cashRemainingInDrawerMAD >= 0
               ? 'border-[var(--border-line)] bg-[var(--bg-surface)]'
               : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/50'
           )}
         >
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)] line-clamp-2">
+            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
               {isAr ? 'رصيد الصندوق' : 'Solde caisse'}
             </span>
             <span
@@ -528,7 +581,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[19px] font-black leading-none tracking-tight truncate',
+                'font-num tabular-nums text-[20px] font-black leading-none tracking-tight truncate',
                 finance.cashRemainingInDrawerMAD >= 0
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--accent-rose)]'
@@ -550,16 +603,12 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
                   : 'Après retraits'}
             </p>
           </div>
-        </button>
+        </div>
 
-        {/* 3. Active Members + Monthly Deltas */}
-        <button
-          type="button"
-          onClick={() => onNavigateMembers('active')}
-          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-2"
-        >
+        {/* 3. Active Members (+X / -X monthly delta) */}
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)] line-clamp-2">
+            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
               {isAr ? 'المشتركون النشطون' : 'Membres actifs'}
             </span>
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
@@ -573,29 +622,21 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             >
               <AnimatedNumber value={memberStats.activeCount} />
             </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-bold">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-extrabold font-num tabular-nums">
               <span className="text-[var(--accent-emerald)]" dir="ltr">
-                +{memberStats.newThisMonth}{' '}
-                <span className="font-semibold">{isAr ? 'هذا الشهر' : 'ce mois'}</span>
+                +{memberStats.newThisMonth}
               </span>
-              {memberStats.expiredCount > 0 && (
-                <span className="text-[var(--accent-rose)]" dir="ltr">
-                  −{memberStats.expiredCount}{' '}
-                  <span className="font-semibold">{isAr ? 'منتهي' : 'exp.'}</span>
-                </span>
-              )}
+              <span className="text-[var(--accent-rose)]" dir="ltr">
+                −{memberStats.expiredCount}
+              </span>
             </div>
           </div>
-        </button>
+        </div>
 
-        {/* 4. Collected Cash (Selected Month) */}
-        <button
-          type="button"
-          onClick={() => setShowBreakdown((v) => !v)}
-          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-2"
-        >
+        {/* 4. Collected Cash (current month) */}
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)] line-clamp-2">
+            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
               {isAr ? 'المداخيل المحصّلة' : 'Encaissements'}
             </span>
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
@@ -605,7 +646,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
           <div className="min-w-0">
             <p
               dir="ltr"
-              className="font-num tabular-nums text-[19px] font-black leading-none tracking-tight text-[var(--text-primary)] truncate"
+              className="font-num tabular-nums text-[20px] font-black leading-none tracking-tight text-[var(--text-primary)] truncate"
             >
               <AnimatedNumber value={finance.collectedCashMAD} />
               <span className="ms-1 text-[10px] font-bold text-[var(--text-muted)]">
@@ -613,36 +654,29 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
               </span>
             </p>
             <p className="mt-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate">
-              {monthPayments.length}{' '}
-              {isAr
-                ? monthPayments.length === 1
-                  ? 'عملية دفع'
-                  : 'عمليات دفع'
-                : monthPayments.length <= 1
-                  ? 'paiement'
-                  : 'paiements'}
+              {monthLabel}
             </p>
           </div>
-        </button>
+        </div>
       </div>
 
-      {/* Subtle Monthly Health Gamification Card ("صحة القاعة / Santé du club") */}
-      <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+      {/* Sleek "صحة القاعة / Santé du club" Health Meter (grid-cols-1, counts only) */}
+      <section className="grid grid-cols-1 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 gap-3">
         <div className="flex items-center gap-3.5">
-          {/* SVG Circular Progress Ring */}
-          <div className="relative h-[82px] w-[82px] shrink-0">
-            <svg className="h-full w-full -rotate-90" viewBox="0 0 84 84" aria-hidden="true">
+          {/* SVG Progress Ring */}
+          <div className="relative h-[78px] w-[78px] shrink-0">
+            <svg className="h-full w-full -rotate-90" viewBox="0 0 80 80" aria-hidden="true">
               <circle
-                cx="42"
-                cy="42"
+                cx="40"
+                cy="40"
                 r={ringRadius}
                 fill="none"
                 stroke="var(--bg-surface-2)"
                 strokeWidth="7"
               />
               <circle
-                cx="42"
-                cy="42"
+                cx="40"
+                cy="40"
                 r={ringRadius}
                 fill="none"
                 stroke={healthMeta.ringStroke}
@@ -656,7 +690,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span
                 dir="ltr"
-                className="font-num tabular-nums text-[17px] font-black text-[var(--text-primary)] leading-none"
+                className="font-num tabular-nums text-[16px] font-black text-[var(--text-primary)] leading-none"
               >
                 {goalPctRaw}%
               </span>
@@ -678,7 +712,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
                     setGoalDraft(String(goalMAD));
                     setEditingGoal(true);
                   }}
-                  aria-label={isAr ? 'تعديل الهدف الشهري' : 'Modifier l’objectif mensuel'}
+                  aria-label={isAr ? 'تعديل الهدف الشهري' : 'Modifier l’objectif'}
                   className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <Pencil className="h-3 w-3" />
@@ -686,17 +720,15 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold',
-                  healthMeta.badgeClass
-                )}
-              >
-                <span className={cn('h-1.5 w-1.5 rounded-full', healthMeta.dot)} />
-                <span>{healthMeta.label}</span>
-              </span>
-            </div>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold',
+                healthMeta.badgeClass
+              )}
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', healthMeta.dot)} />
+              <span>{healthMeta.label}</span>
+            </span>
 
             {editingGoal ? (
               <div className="flex items-center gap-1.5 pt-0.5">
@@ -742,279 +774,248 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
           </div>
         </div>
 
-        {/* Actionable Quick Next-Step Strip */}
-        <div className="border-t border-[var(--border-line)] pt-3 space-y-2">
-          <p className="text-[11px] font-extrabold text-[var(--text-muted)]">
-            {isAr ? 'الخطوة التالية' : 'Action rapide'}
-          </p>
+        {/* Compact Summary Strip: Counts ONLY (no member names) */}
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-[var(--border-line)] pt-2.5 text-xs font-extrabold">
+          <span className="text-[var(--accent-amber)] font-num tabular-nums">
+            {isAr
+              ? `${memberStats.expiringCount} تنتهي قريباً`
+              : `${memberStats.expiringCount} expirent bientôt`}
+          </span>
+          <span aria-hidden="true" className="text-[var(--text-muted)]">
+            •
+          </span>
+          <span className="text-[var(--accent-rose)] font-num tabular-nums">
+            {isAr
+              ? `${memberStats.uninsuredCount} بدون تأمين`
+              : `${memberStats.uninsuredCount} sans assurance`}
+          </span>
+        </div>
+      </section>
 
-          {memberStats.expiringCount === 0 &&
-          memberStats.uninsuredCount === 0 &&
-          memberStats.debtorsCount === 0 ? (
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/50 px-3 py-2 text-xs font-bold text-[var(--accent-emerald)]">
-              <Check className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {isAr
-                  ? 'كل الاشتراكات والتأمينات في وضع جيد'
-                  : 'Tous les abonnements et assurances sont à jour'}
-              </span>
+      {/* Dedicated Gérant Base Salary Card (Owner-only authority) */}
+      <section className="grid grid-cols-1 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 gap-3">
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
+              <UserCog className="h-4.5 w-4.5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-black text-[var(--text-primary)] truncate">
+                {isAr ? 'راتب المسير الأساسي' : 'Salaire de base du gérant'}
+              </h2>
+              <p className="flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)]">
+                <Lock className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  {isAr ? 'تعديل الراتب متاح للمالك فقط' : 'Modifiable par le propriétaire uniquement'}
+                </span>
+              </p>
             </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {memberStats.expiringCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateMembers('expiring')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-2.5 py-2 text-[11px] font-extrabold text-[var(--accent-amber)] active:scale-[0.97] transition-transform cursor-pointer"
-                >
-                  <Clock className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {isAr
-                      ? `${memberStats.expiringCount} اشتراكات ستنتهي قريباً`
-                      : `${memberStats.expiringCount} expirent bientôt`}
-                  </span>
-                </button>
-              )}
+          </div>
 
-              {memberStats.uninsuredCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateMembers('uninsured')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-2.5 py-2 text-[11px] font-extrabold text-[var(--accent-rose)] active:scale-[0.97] transition-transform cursor-pointer"
-                >
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {isAr
-                      ? `${memberStats.uninsuredCount} بدون تأمين`
-                      : `${memberStats.uninsuredCount} sans assurance`}
-                  </span>
-                </button>
-              )}
-
-              {memberStats.debtorsCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateMembers('unpaid_balance')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-2 text-[11px] font-extrabold text-[var(--text-primary)] active:scale-[0.97] transition-transform cursor-pointer"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5 text-[var(--accent-rose)] shrink-0" />
-                  <span>
-                    {isAr
-                      ? `${memberStats.debtorsCount} مدينون`
-                      : `${memberStats.debtorsCount} impayés`}
-                  </span>
-                </button>
-              )}
-            </div>
+          {gerantMember && !editingSalary && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 px-2.5 rounded-lg text-xs font-extrabold shrink-0"
+              onClick={() => {
+                setSalaryDraft(String(gerantMember.monthlySalary));
+                setEditingSalary(true);
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{isAr ? 'تعديل' : 'Modifier'}</span>
+            </Button>
           )}
         </div>
-      </div>
 
-      {/* Collapsible Expense Buckets Summary (also toggled when tapping profit/cash KPIs) */}
-      <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowBreakdown((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-start cursor-pointer"
-        >
-          <div className="min-w-0">
-            <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
-              {isAr ? 'ملخص المصاريف والتوزيع' : 'Détail des sorties'}
-            </h2>
-            <p className="text-[11px] text-[var(--text-muted)]" dir="ltr">
-              {formatMAD(
-                finance.operatingMAD + finance.staffMAD + finance.ownerWithdrawalMAD)}
+        {staffLoading ? (
+          <p className="py-3 text-center text-xs font-semibold text-[var(--text-muted)]">
+            {t.common.loading}
+          </p>
+        ) : staffError ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3 py-2 text-xs font-bold text-[var(--accent-rose)]">
+            <span className="truncate">{staffError}</span>
+            <button
+              type="button"
+              onClick={() => void loadStaff(selectedMonth)}
+              className="shrink-0 underline cursor-pointer"
+            >
+              {isAr ? 'إعادة' : 'Réessayer'}
+            </button>
+          </div>
+        ) : !gerantMember ? (
+          <form onSubmit={handleCreateGerant} className="space-y-3 pt-1">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">
+              {isAr
+                ? 'لم يتم تسجيل المسير بعد. أضفه لتحديد راتبه الشهري الأساسي.'
+                : 'Aucun gérant enregistré. Ajoutez-le pour fixer son salaire mensuel.'}
             </p>
-          </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-muted)] shrink-0">
-            <span>{showBreakdown ? (isAr ? 'إخفاء' : 'Masquer') : isAr ? 'عرض' : 'Voir'}</span>
-            {isAr ? (
-              <ChevronLeft
-                className={cn('h-4 w-4 transition-transform', showBreakdown && '-rotate-90')}
-              />
-            ) : (
-              <ChevronRight
-                className={cn('h-4 w-4 transition-transform', showBreakdown && 'rotate-90')}
-              />
+            <div className="grid grid-cols-1 gap-2.5">
+              <div className="space-y-1">
+                <Label htmlFor="owner-gerant-name" className="text-xs font-bold">
+                  {isAr ? 'اسم المسير' : 'Nom du gérant'}
+                </Label>
+                <Input
+                  id="owner-gerant-name"
+                  value={newGerantName}
+                  onChange={(e) => setNewGerantName(e.target.value)}
+                  placeholder={isAr ? 'مثال: أحمد' : 'Ex : Ahmed'}
+                  className="h-10 rounded-xl"
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="owner-gerant-salary" className="text-xs font-bold">
+                  {isAr ? 'الراتب الشهري الأساسي (DH)' : 'Salaire de base (DH)'}
+                </Label>
+                <Input
+                  id="owner-gerant-salary"
+                  type="number"
+                  min={0}
+                  step="any"
+                  dir="ltr"
+                  value={newGerantSalary}
+                  onChange={(e) => setNewGerantSalary(e.target.value)}
+                  placeholder="3000"
+                  className="h-10 rounded-xl font-num tabular-nums font-extrabold text-start"
+                  required
+                />
+              </div>
+            </div>
+            <Button
+              type="submit"
+              disabled={savingSalary}
+              className="w-full h-10 rounded-xl text-xs font-extrabold"
+            >
+              <Check className="h-4 w-4" />
+              <span>
+                {savingSalary
+                  ? t.common.loading
+                  : isAr
+                    ? 'حفظ راتب المسير'
+                    : 'Enregistrer le salaire'}
+              </span>
+            </Button>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            {staffList.length > 1 && (
+              <NativeSelect
+                value={String(gerantMember.id)}
+                onChange={(e) => {
+                  setSelectedGerantId(e.target.value);
+                  setEditingSalary(false);
+                }}
+                aria-label={isAr ? 'اختيار المسير' : 'Choisir le gérant'}
+                className="w-full h-9 rounded-xl text-xs font-bold"
+              >
+                {staffList.map((st) => (
+                  <option key={st.id} value={String(st.id)}>
+                    {st.name} {st.role ? `— ${st.role}` : ''}
+                  </option>
+                ))}
+              </NativeSelect>
             )}
-          </span>
-        </button>
 
-        {showBreakdown && (
-          <div className="border-t border-[var(--border-line)] px-4 py-3.5 space-y-3">
-            {[
-              {
-                label: isAr ? 'مصاريف تشغيلية' : 'Charges courantes',
-                amount: finance.operatingMAD,
-                barClass: 'bg-[var(--accent-rose)]',
-              },
-              {
-                label: isAr ? 'رواتب وتسبيقات' : 'Salaires & Avances',
-                amount: finance.staffMAD,
-                barClass: 'bg-[var(--accent-amber)]',
-              },
-              {
-                label: isAr ? 'سحوبات المالك' : 'Retraits propriétaire',
-                amount: finance.ownerWithdrawalMAD,
-                barClass: 'bg-[var(--accent-cyan)]',
-              },
-            ].map((row) => {
-              const pct =
-                row.amount > 0 ? Math.max(5, Math.round((row.amount / maxExpenseBucket) * 100)) : 0;
-              return (
-                <div key={row.label} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-[var(--text-secondary)] truncate">
-                      {row.label}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="font-num tabular-nums font-extrabold text-[var(--text-primary)] shrink-0"
-                    >
-                      {formatMAD(row.amount)}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-                    <div
-                      className={cn('h-full rounded-full transition-all duration-300', row.barClass)}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Stacked Revenue by Sport Bars (zero sideways scroll) */}
-      {revenueBySport.length > 0 && (
-        <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3">
-          <h2 className="text-sm font-black text-[var(--text-primary)]">
-            {isAr ? 'المداخيل حسب الرياضة' : 'Revenus par discipline'}
-          </h2>
-          <div className="space-y-2.5">
-            {revenueBySport.map((item) => (
-              <div key={item.id} className="space-y-1">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-[var(--text-secondary)] truncate">
-                    {item.name}
-                  </span>
-                  <span
+            {editingSalary ? (
+              <div className="space-y-2.5">
+                <Label htmlFor="edit-gerant-salary" className="text-xs font-bold">
+                  {isAr
+                    ? `الراتب الشهري الأساسي (${gerantMember.name})`
+                    : `Salaire de base (${gerantMember.name})`}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="edit-gerant-salary"
+                    type="number"
+                    min={0}
+                    step="any"
                     dir="ltr"
-                    className="font-num tabular-nums font-extrabold text-[var(--text-primary)] shrink-0"
-                  >
-                    {formatMAD(item.amount)}
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all duration-300"
-                    style={{ width: `${item.pct}%`, backgroundColor: item.color }}
+                    value={salaryDraft}
+                    onChange={(e) => setSalaryDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveGerantSalary();
+                      if (e.key === 'Escape') setEditingSalary(false);
+                    }}
+                    className="h-10 flex-1 rounded-xl font-num tabular-nums text-base font-black text-start"
+                    autoFocus
                   />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingSalary}
+                    onClick={() => void handleSaveGerantSalary()}
+                    className="h-10 px-3.5 rounded-xl font-extrabold"
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>{isAr ? 'حفظ' : 'OK'}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={savingSalary}
+                    onClick={() => setEditingSalary(false)}
+                    className="h-10 w-10 rounded-xl shrink-0"
+                    aria-label={t.common.cancel}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Compact Stacked Attention Rows (replaces wide multi-column tables on mobile) */}
-      <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-line)]">
-          <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
-            {searchQuery.trim()
-              ? isAr
-                ? 'نتائج البحث'
-                : 'Résultats'
-              : isAr
-                ? 'منخرطون للمتابعة'
-                : 'Membres à suivre'}
-          </h2>
-          <button
-            type="button"
-            onClick={() => onNavigateMembers(searchQuery.trim() ? 'all' : 'attention')}
-            className="text-xs font-extrabold text-[var(--accent-volt)] shrink-0 cursor-pointer"
-          >
-            {isAr ? 'عرض الكل' : 'Tout voir'}
-          </button>
-        </div>
-
-        {attentionList.length === 0 ? (
-          <div className="px-4 py-6 text-center text-xs font-bold text-[var(--text-muted)]">
-            {searchQuery.trim()
-              ? isAr
-                ? 'لا توجد نتائج مطابقة'
-                : 'Aucun membre trouvé'
-              : isAr
-                ? 'لا توجد حالات عاجلة حالياً'
-                : 'Aucune alerte urgente'}
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--border-line)]">
-            {attentionList.map((member) => {
-              const sportName = getSportDisplayName(member.sportPlan, lang);
-              return (
-                <button
-                  key={member.id}
-                  type="button"
-                  onClick={() => onOpenMemberDetail(member)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-[var(--bg-surface-hover)] active:bg-[var(--bg-surface-2)] cursor-pointer"
-                >
-                  <MemberAvatar
-                    name={member.fullName}
-                    photoBase64={member.photoBase64}
-                    colorBadge={member.sportPlan?.colorBadge ?? "emerald"}
-                    size="sm"
-                    className="shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-extrabold text-[var(--text-primary)] truncate">
-                      {member.fullName}
+            ) : (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[var(--text-secondary)] truncate">
+                      {gerantMember.name}
                     </p>
-                    <p className="text-[11px] font-semibold text-[var(--text-muted)] truncate">
-                      {sportName}
+                    <p className="text-[10px] font-semibold text-[var(--text-muted)] truncate">
+                      {gerantMember.role || (isAr ? 'مسير' : 'Gérant')}
                     </p>
                   </div>
-                  <div className="shrink-0 text-end space-y-1">
-                    {member.balanceDueMAD > 0 ? (
-                      <span
-                        dir="ltr"
-                        className="inline-flex items-center rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-2 py-0.5 font-num tabular-nums text-[10px] font-extrabold text-[var(--accent-rose)]"
-                      >
-                        −{formatMAD(member.balanceDueMAD)}
-                      </span>
-                    ) : member.computedStatus === 'expired' ? (
-                      <span className="inline-flex items-center rounded-md border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--accent-rose)]">
-                        {t.status.expired}
-                      </span>
-                    ) : member.computedStatus === 'expiring' ? (
-                      <span className="inline-flex items-center rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
-                        {formatRemainingLabel(member.daysRemaining, t)}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-md border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--accent-emerald)]">
-                        {t.status.active}
-                      </span>
-                    )}
+                  <p
+                    dir="ltr"
+                    className="font-num tabular-nums text-[22px] font-black text-[var(--text-primary)] shrink-0 leading-none"
+                  >
+                    {formatMAD(gerantMember.monthlySalary)}
+                  </p>
+                </div>
+
+                {/* Paid vs Remaining slim progress bar */}
+                <div className="space-y-1.5">
+                  <div className="h-2 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent-volt)] transition-all duration-300"
+                      style={{ width: `${gerantPaidPct}%` }}
+                    />
                   </div>
-                </button>
-              );
-            })}
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                    <span className="text-[var(--accent-emerald)] font-num tabular-nums" dir="ltr">
+                      {isAr ? 'مدفوع:' : 'Payé :'} {formatMAD(gerantMember.paidThisMonth)}
+                    </span>
+                    <span className="text-[var(--text-muted)] font-num tabular-nums" dir="ltr">
+                      {isAr ? 'متبقي:' : 'Reste :'} {formatMAD(gerantMember.remainingToPay)}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Collapsible Bottom Sheet Filter Drawer ("تصفية / Filtres") */}
+      {/* Collapsible Bottom Sheet Filter Drawer (Month, Sport, Scope ONLY — no member search) */}
       <Drawer
         open={filterOpen}
         onOpenChange={setFilterOpen}
         size="md"
         dir={isAr ? 'rtl' : 'ltr'}
-        title={isAr ? 'تصفية لوحة المالك' : 'Filtres du tableau de bord'}
+        title={isAr ? 'تصفية الملخص' : 'Filtres de synthèse'}
         description={
           isAr
-            ? 'اختر الشهر أو الرياضة أو نطاق البيانات دون ازدحام الشاشة الرئيسية.'
+            ? 'اختر الشهر أو الرياضة أو نطاق البيانات.'
             : 'Choisissez le mois, la discipline ou la portée des données.'
         }
         footer={
@@ -1136,29 +1137,6 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Member Search (anti-autofill attributes for Android/Gboard) */}
-          <div className="space-y-2">
-            <Label htmlFor="owner-mobile-member-lookup" className="text-sm font-extrabold">
-              {isAr ? 'بحث في قائمة المتابعة' : 'Filtrer la liste à suivre'}
-            </Label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-              <Input
-                id="owner-mobile-member-lookup"
-                name="owner_dashboard_filter_q"
-                type="search"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'اسم، هاتف أو رمز المنخرط...' : 'Nom, tél. ou code...'}
-                className="ps-10 h-11 rounded-xl"
-              />
             </div>
           </div>
         </div>

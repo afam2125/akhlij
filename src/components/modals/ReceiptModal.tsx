@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ban,
@@ -69,7 +69,6 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [lastThermalSize, setLastThermalSize] = useState<'80mm' | '58mm'>('80mm');
   const [previewTab, setPreviewTab] = useState<ReceiptPreviewTab>('whatsapp');
   const [copied, setCopied] = useState(false);
-  const printCleanupTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -81,19 +80,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   useEffect(() => {
     const handleAfterPrint = () => {
-      if (printCleanupTimerRef.current !== null) {
-        window.clearTimeout(printCleanupTimerRef.current);
-        printCleanupTimerRef.current = null;
-      }
       cleanupReceiptPrintMode();
     };
     window.addEventListener('afterprint', handleAfterPrint);
     return () => {
       window.removeEventListener('afterprint', handleAfterPrint);
-      if (printCleanupTimerRef.current !== null) {
-        window.clearTimeout(printCleanupTimerRef.current);
-        printCleanupTimerRef.current = null;
-      }
       cleanupReceiptPrintMode();
     };
   }, []);
@@ -158,27 +149,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     styleEl.id = PRINT_STYLE_ID;
     const pageRule =
       targetSize === '58mm'
-        ? '@page { size: 58mm auto; margin: 4mm; }'
+        ? '@page { size: 58mm auto; margin: 0; }'
         : targetSize === '80mm'
-          ? '@page { size: 80mm auto; margin: 4mm; }'
-          : '@page { size: A4 portrait; margin: 4mm; }';
+          ? '@page { size: 80mm auto; margin: 0; }'
+          : '@page { size: A4 portrait; margin: 8mm; }';
     styleEl.textContent = `@media print { ${pageRule} }`;
     document.head.appendChild(styleEl);
 
     document.body.dataset.printingReceipt = '1';
     document.body.dataset.receiptSize = targetSize;
 
-    // Wait one animation frame so portal updates to targetSize before browser snapshots print layout
+    // Wait two frames so portal updates to targetSize and @page rule applies before print snapshot
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         window.print();
-        if (printCleanupTimerRef.current !== null) {
-          window.clearTimeout(printCleanupTimerRef.current);
-        }
-        printCleanupTimerRef.current = window.setTimeout(() => {
-          cleanupReceiptPrintMode();
-          printCleanupTimerRef.current = null;
-        }, 1200);
       });
     });
   };
@@ -509,6 +493,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <span>{isModalAr ? 'طباعة / PDF' : 'Imprimer / PDF'}</span>
               </Button>
             </div>
+            <p className="text-[11px] leading-snug text-[var(--text-muted)] text-center pt-0.5">
+              {isModalAr
+                ? 'عند الطباعة لأول مرة: اختر الطابعة الحرارية (80mm / 58mm) وأزل "Headers & footers".'
+                : 'À la 1re impression : choisissez l’imprimante thermique (80mm / 58mm) et désactivez "Headers & footers".'}
+            </p>
           </div>
         </DialogContent>
       </Dialog>

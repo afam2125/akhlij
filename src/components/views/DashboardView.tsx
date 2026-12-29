@@ -292,23 +292,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const currencyLabel = t.common.currency;
 
+  if (readOnly) {
+    return (
+      <OwnerMobileOverview
+        members={members}
+        payments={payments}
+        expenses={expenses}
+        sportsPlans={sportsPlans}
+        lang={lang}
+        t={t}
+      />
+    );
+  }
+
   return (
     <>
-      {readOnly && (
-        <div className="md:hidden">
-          <OwnerMobileOverview
-            members={members}
-            payments={payments}
-            expenses={expenses}
-            sportsPlans={sportsPlans}
-            lang={lang}
-            t={t}
-            onOpenMemberDetail={onOpenMemberDetail}
-            onNavigateMembers={onNavigateMembers}
-          />
-        </div>
-      )}
-      <div className={cn("space-y-5", readOnly && "hidden md:block")}>
+      <div className="space-y-5">
       {/* HERO REVENUE & CASH DRAWER BANNER */}
       <motion.section
         initial={{ opacity: 0, y: 6 }}

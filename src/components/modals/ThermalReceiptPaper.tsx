@@ -49,8 +49,8 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
       className={cn(
         'thermal-receipt bg-white text-black mx-auto box-border',
         paperWidthClass,
-        is58 ? 'text-[9.5px] leading-[1.35] px-[1.5mm] py-[2.5mm]' : '',
-        paperSize === '80mm' ? 'text-[11px] leading-[1.4] px-[2.5mm] py-[3.5mm]' : '',
+        is58 ? 'text-[9.5px] leading-[1.35] px-[3mm] py-[2mm]' : '',
+        paperSize === '80mm' ? 'text-[11px] leading-[1.4] px-[4mm] py-[3mm]' : '',
         isA4 ? 'text-[13px] leading-[1.5] px-[10mm] py-[8mm]' : '',
         isPreview && 'rounded-sm shadow-xl border border-neutral-300',
         !isPreview && 'border-0 shadow-none',
