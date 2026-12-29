@@ -92,6 +92,7 @@ import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
 import { OwnerAppShell } from '@/components/owner/OwnerAppShell';
+import { GerantMobileShell } from '@/components/gerant/GerantMobileShell';
 import { useAccentTheme } from '@/hooks/useAccentTheme';
 import { cn } from '@/lib/utils';
 
@@ -614,7 +615,40 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] flex text-[15px] sm:text-base">
+    <>
+      {/* Mobile-First Gérant Floor Experience (< 768px) */}
+      <div className="no-print md:hidden min-h-screen w-full overflow-x-hidden">
+        <GerantMobileShell
+          lang={lang}
+          t={t}
+          onSwitchLanguage={switchLanguage}
+          onLogout={handleLogout}
+          members={memberSummaries}
+          payments={rawPayments}
+          expenses={rawExpenses}
+          checkins={rawCheckins}
+          cashCloseouts={rawCashCloseouts}
+          openingFloatMAD={openingFloatMAD}
+          demoCounts={demoCounts}
+          loadError={loadError}
+          isOffline={isOffline}
+          onRefresh={refreshFromD1}
+          onAddMember={handleOpenAddMember}
+          onQuickRenew={handleOpenQuickRenew}
+          onRenewMember={(m) => setRenewMember(m)}
+          onPayInsurance={(m) => setInsuranceMember(m)}
+          onOpenMemberDetail={(m) => setDetailMemberId(m.id)}
+          onOpenReceipt={(payment, member) => setReceiptState({ payment, member })}
+          onOpenExpense={(chip) => {
+            setExpensePrefill({ chip });
+            setExpenseDrawerOpen(true);
+          }}
+          onOpenCloseout={() => setCloseoutDrawerOpen(true)}
+        />
+      </div>
+
+      {/* Desktop Office View (>= 768px) — kept 100% intact for thermal ticket printing */}
+      <div className="hidden md:flex min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] text-[15px] sm:text-base">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -1187,6 +1221,8 @@ export default function App() {
       </nav>
       )}
 
+      </div>
+
       {/* Quick Renew Member Picker Dialog */}
       <Dialog open={quickRenewPickerOpen} onOpenChange={setQuickRenewPickerOpen}>
         <DialogContent className="no-print max-w-sm">
@@ -1363,6 +1399,6 @@ export default function App() {
         dir={lang === 'ar' ? 'rtl' : 'ltr'}
         className="no-print"
       />
-    </div>
+    </>
   );
 }

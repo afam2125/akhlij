@@ -92,6 +92,11 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
           ? `${prefix}${initialPrefill.staffName}`
           : prefix
       );
+    } else if (initialPrefill?.chip === 'owner_withdrawal') {
+      setQuickChip('owner_withdrawal');
+      setCategory('other');
+      setSelectedStaffId('');
+      setNote('سحب المالك / Retrait propriétaire');
     } else {
       setQuickChip('operating');
       setCategory('cleaning');
