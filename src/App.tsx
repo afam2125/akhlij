@@ -91,6 +91,7 @@ import { ReceiptModal } from '@/components/modals/ReceiptModal';
 import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
+import { OwnerAppShell } from '@/components/owner/OwnerAppShell';
 import { useAccentTheme } from '@/hooks/useAccentTheme';
 import { cn } from '@/lib/utils';
 
@@ -577,6 +578,38 @@ export default function App() {
           className="no-print"
         />
       </div>
+    );
+  }
+
+  // Dedicated mobile-first Owner shell (leaves Gerant shell 100% untouched)
+  if (isOwner) {
+    return (
+      <>
+        <OwnerAppShell
+          lang={lang}
+          theme={theme}
+          t={t}
+          onSwitchLanguage={switchLanguage}
+          onToggleTheme={toggleTheme}
+          onLogout={handleLogout}
+          members={memberSummaries}
+          payments={rawPayments}
+          expenses={rawExpenses}
+          cashCloseouts={rawCashCloseouts}
+          demoCounts={demoCounts}
+          loadError={loadError}
+          refreshing={refreshing}
+          onRefresh={() => refreshFromD1()}
+          isOffline={isOffline}
+        />
+        <Toaster
+          theme={theme}
+          richColors
+          position="bottom-center"
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          className="no-print"
+        />
+      </>
     );
   }
 
