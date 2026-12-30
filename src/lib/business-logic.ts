@@ -415,28 +415,37 @@ export function buildWhatsAppReminderUrl(
   endDate: string | null,
   daysRemaining: number | null,
   sportName?: string,
-  lang: Language = 'ar'
+  lang: Language = 'ar',
+  gymSettings?: { phone?: string; footer_note?: string; whatsapp_lang?: 'ar' | 'fr' | 'both' }
 ): string {
   const waPhone = formatMoroccanPhoneForWhatsApp(phone);
   const firstName = fullName.trim().split(/\s+/)[0] || fullName;
   const sportLabel = sportName && sportName !== '—' ? sportName : '';
+  const targetLang = gymSettings?.whatsapp_lang || lang;
+  const gymPhone = (gymSettings?.phone || '').trim();
+  const footerNote = (gymSettings?.footer_note || '').trim();
 
-  let message = '';
-  if (lang === 'fr') {
-    const sportText = sportLabel ? ` (${sportLabel})` : '';
-    if (status === 'expiring') {
-      const when =
-        daysRemaining === 0
-          ? 'aujourd’hui'
-          : daysRemaining === 1
-            ? 'demain'
-            : `dans ${daysRemaining} jours`;
-      message = `Salam ${firstName},\n\nPetit rappel amical de la *Salle de sport Akhlij - الجمعية الرياضية اخليج* (Ourika) : votre abonnement${sportText} arrive à échéance ${when} (${endDate ?? ''}).\n\nVous êtes toujours le bienvenu à l’accueil pour le renouveler !`;
-    } else {
+  const buildSingle = (l: Language): string => {
+    const extra: string[] = [];
+    if (footerNote) extra.push(footerNote);
+    if (gymPhone) extra.push(l === 'fr' ? `Tél : ${gymPhone}` : `الهاتف: ${gymPhone}`);
+    const suffix = extra.length > 0 ? `\n\n${extra.join('\n')}` : '';
+
+    if (l === 'fr') {
+      const sportText = sportLabel ? ` (${sportLabel})` : '';
+      if (status === 'expiring') {
+        const when =
+          daysRemaining === 0
+            ? 'aujourd’hui'
+            : daysRemaining === 1
+              ? 'demain'
+              : `dans ${daysRemaining} jours`;
+        return `Bonjour ${firstName},\n\nPetit rappel de la Salle de sport Akhlij : votre abonnement${sportText} arrive à échéance ${when} (${endDate ?? ''}).\n\nPassez à l’accueil pour le renouveler !${suffix}`;
+      }
       const dateInfo = endDate ? ` le ${endDate}` : '';
-      message = `Salam ${firstName},\n\nNous vous informons que votre abonnement${sportText} à la *Salle de sport Akhlij - الجمعية الرياضية اخليج* (Ourika) a expiré${dateInfo}.\n\nPassez quand vous voulez pour renouveler et continuer vos séances !`;
+      return `Bonjour ${firstName},\n\nVotre abonnement${sportText} à la Salle de sport Akhlij a expiré${dateInfo}.\n\nPassez quand vous voulez pour renouveler et continuer vos séances !${suffix}`;
     }
-  } else {
+
     const sportText = sportLabel ? ` (${sportLabel})` : '';
     if (status === 'expiring') {
       const dayPhrase =
@@ -445,12 +454,16 @@ export function buildWhatsAppReminderUrl(
           : daysRemaining === 1
             ? 'غدا'
             : `بعد ${daysRemaining} أيام`;
-      message = `السلام عليكم ${firstName}، نتمنى تكون بخير وعلى خير.\n\nتذكير ودي من *الجمعية الرياضية اخليج* (أوريكا): الاشتراك ديالك${sportText} غادي يسالي ${dayPhrase} (${endDate ?? ''}).\n\nمرحبا بيك في أي وقت باش تجدد الاشتراك وما يقطعش ليك التمرين!`;
-    } else {
-      const dateInfo = endDate ? ` نهار ${endDate}` : '';
-      message = `السلام عليكم ${firstName}، نتمنى تكون بخير وعلى خير.\n\nكنخبروك بلي الاشتراك ديالك${sportText} فـ *الجمعية الرياضية اخليج* (أوريكا) سالا${dateInfo}.\n\nمرحبا بيك ديما ترجع وتجدد الاشتراك ديالك فالقاعة!`;
+      return `السلام عليكم ${firstName}،\n\nتذكير ودي من\nSalle de sport Akhlij\nالاشتراك ديالك${sportText} غادي يسالي ${dayPhrase} (${endDate ?? ''}).\n\nمرحبا بك في أي وقت باش تجدد الاشتراك!${suffix}`;
     }
-  }
+    const dateInfo = endDate ? ` نهار ${endDate}` : '';
+    return `السلام عليكم ${firstName}،\n\nكنخبروك بلي الاشتراك ديالك${sportText} في\nSalle de sport Akhlij\nسالا${dateInfo}.\n\nمرحبا بك ديما ترجع وتجدد الاشتراك ديالك فالقاعة!${suffix}`;
+  };
+
+  const message =
+    targetLang === 'both'
+      ? `${buildSingle('ar')}\n\n──────────\n\n${buildSingle('fr')}`
+      : buildSingle(targetLang);
 
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
 }

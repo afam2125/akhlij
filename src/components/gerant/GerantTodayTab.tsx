@@ -23,6 +23,7 @@ import {
   todayISO,
 } from '@/lib/business-logic';
 import { getInsuranceStatus } from '@/lib/insurance';
+import { useGymSettings, type GymSettings } from '@/lib/gym-settings';
 import { getRecordDateKey } from '@/lib/owner-utils';
 import { cn } from '@/lib/utils';
 
@@ -41,14 +42,29 @@ interface GerantTodayTabProps {
 function buildInsuranceReminderUrl(
   phone: string,
   fullName: string,
-  lang: Language
+  lang: Language,
+  gymSettings?: GymSettings
 ): string {
   const waPhone = formatMoroccanPhoneForWhatsApp(phone);
   const firstName = fullName.trim().split(/\s+/)[0] || fullName;
+  const targetLang = gymSettings?.whatsapp_lang || lang;
+  const gymPhone = (gymSettings?.phone || '').trim();
+  const footerNote = (gymSettings?.footer_note || '').trim();
+
+  const buildOne = (l: Language): string => {
+    const extra: string[] = [];
+    if (footerNote) extra.push(footerNote);
+    if (gymPhone) extra.push(l === 'fr' ? `Tél : ${gymPhone}` : `الهاتف: ${gymPhone}`);
+    const suffix = extra.length > 0 ? `\n\n${extra.join('\n')}` : '';
+    return l === 'fr'
+      ? `Bonjour ${firstName},\n\nPetit rappel de la Salle de sport Akhlij : votre assurance annuelle (50 MAD) n’est pas encore à jour. Merci de passer à l’accueil lors de votre prochaine séance.${suffix}`
+      : `السلام عليكم ${firstName}،\n\nتذكير من\nSalle de sport Akhlij\nبخصوص التأمين السنوي (50 درهم). المرجو تسويته في أقرب حصة، وشكراً.${suffix}`;
+  };
+
   const msg =
-    lang === 'fr'
-      ? `Bonjour ${firstName},\n\nPetit rappel de la Salle de sport Akhlij : votre assurance annuelle (50 MAD) n’est pas encore à jour. Merci de passer à l’accueil lors de votre prochaine séance.`
-      : `السلام عليكم ${firstName}،\n\nتذكير من\nSalle de sport Akhlij\nبخصوص التأمين السنوي (50 درهم). المرجو تسويته في أقرب حصة، وشكراً.`;
+    targetLang === 'both'
+      ? `${buildOne('ar')}\n\n──────────\n\n${buildOne('fr')}`
+      : buildOne(targetLang);
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
 }
 
@@ -65,6 +81,7 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const today = todayISO();
+  const { settings: gymSettings } = useGymSettings();
 
   const todaySummary = useMemo(() => {
     const validToday = payments.filter((p) => !p.voidedAt && isToday(p.paidAt));
@@ -117,7 +134,8 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
           m.latestPayment?.endDate ?? null,
           m.daysRemaining,
           sport,
-          lang
+          lang,
+          gymSettings
         ),
         badge:
           days <= 0
@@ -137,13 +155,13 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
       items.push({
         member: m,
         kind: 'uninsured',
-        waUrl: buildInsuranceReminderUrl(m.phone, m.fullName, lang),
+        waUrl: buildInsuranceReminderUrl(m.phone, m.fullName, lang, gymSettings),
         badge: isAr ? 'بدون تأمين' : 'Sans assurance',
       });
     }
 
     return items;
-  }, [expiringMembers, uninsuredMembers, lang, isAr]);
+  }, [expiringMembers, uninsuredMembers, lang, isAr, gymSettings]);
 
   return (
     <div className="space-y-4 w-full">

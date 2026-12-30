@@ -6,6 +6,7 @@ import {
   Menu,
   Moon,
   Search,
+  Settings as SettingsIcon,
   Sun,
   Users,
   Wallet,
@@ -25,6 +26,7 @@ import type { Translations } from '@/lib/i18n';
 import type { ExpenseQuickChip } from '@/lib/expense-buckets';
 import { todayISO } from '@/lib/business-logic';
 import { formatMonthShort } from '@/lib/owner-utils';
+import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
 import { GerantTodayTab } from '@/components/gerant/GerantTodayTab';
 import {
   GerantMembersTab,
@@ -42,6 +44,7 @@ interface GerantMobileShellProps {
   onSwitchLanguage: (next: Language) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
+  onOpenGymSettings: () => void;
   members: MemberWithSummary[];
   payments: Payment[];
   expenses: Expense[];
@@ -69,6 +72,7 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
   onSwitchLanguage,
   onToggleTheme,
   onLogout,
+  onOpenGymSettings,
   members,
   payments,
   expenses,
@@ -217,13 +221,16 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
           )}
         >
           <div className="flex h-[58px] items-center justify-between gap-2 border-b border-[var(--border-line)] px-4 shrink-0">
-            <div className="min-w-0 leading-tight">
-              <p className="truncate text-sm font-black text-[var(--text-primary)]">
-                {t.brandName}
-              </p>
-              <p className="truncate text-[11px] font-semibold text-[var(--text-muted)]">
-                {isAr ? 'واجهة المسيّر' : 'Espace Gérant'}
-              </p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AkhlijLogo size={32} variant="badge" />
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-xs font-black text-[var(--text-primary)]" dir="ltr">
+                  Salle de sport Akhlij
+                </p>
+                <p className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
+                  {isAr ? 'واجهة المسيّر' : 'Espace Gérant'}
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -315,6 +322,19 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
                 </p>
               </div>
             )}
+
+            {/* Gym & Receipt Settings */}
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen(false);
+                onOpenGymSettings();
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-primary)] cursor-pointer"
+            >
+              <SettingsIcon className="h-4 w-4 shrink-0 text-[var(--accent-volt)]" />
+              <span>{isAr ? 'إعدادات القاعة' : 'Paramètres'}</span>
+            </button>
 
             {/* 3. Sign Out / Switch Role */}
             <button

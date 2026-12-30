@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { UserRole } from '@/types/gym';
 
-export type AccentTheme = 'cobalt' | 'teal' | 'gold';
+export type AccentTheme = 'emerald' | 'cobalt' | 'teal' | 'gold';
 
 export interface AccentThemeOption {
   key: AccentTheme;
@@ -11,19 +11,20 @@ export interface AccentThemeOption {
 }
 
 export const ACCENT_THEME_OPTIONS: AccentThemeOption[] = [
+  { key: 'emerald', labelAr: 'أخضر رياضي', labelFr: 'Émeraude', swatchHex: '#10B981' },
   { key: 'cobalt', labelAr: 'أزرق كوبالت', labelFr: 'Cobalt', swatchHex: '#2563EB' },
   { key: 'teal', labelAr: 'أخضر بترولي', labelFr: 'Teal', swatchHex: '#0D9488' },
   { key: 'gold', labelAr: 'ذهبي مصقول', labelFr: 'Or', swatchHex: '#D97706' },
 ];
 
-const DEFAULT_ACCENT: AccentTheme = 'cobalt';
+const DEFAULT_ACCENT: AccentTheme = 'emerald';
 
 export function getAccentStorageKey(role: UserRole | null): string {
   return role === 'owner' ? 'akhlij_accent_theme_owner' : 'akhlij_accent_theme_gerant';
 }
 
 function isAccentTheme(value: unknown): value is AccentTheme {
-  return value === 'cobalt' || value === 'teal' || value === 'gold';
+  return value === 'emerald' || value === 'cobalt' || value === 'teal' || value === 'gold';
 }
 
 function readSavedAccent(role: UserRole | null): AccentTheme {

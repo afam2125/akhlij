@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ReceiptData } from '@/lib/receipt-text';
 import { isolateLTR } from '@/lib/receipt-text';
+import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
 import { cn } from '@/lib/utils';
 
 export type ReceiptPaperSize = '80mm' | '58mm' | 'a4';
@@ -87,15 +88,32 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
           is58 ? 'pb-2 mb-2 space-y-0.5' : isA4 ? 'pb-4 mb-4 space-y-1.5' : 'pb-2.5 mb-2.5 space-y-1'
         )}
       >
-        <h2
-          dir="ltr"
-          className={cn(
-            'font-black tracking-tight text-black thermal-isolate',
-            is58 ? 'text-[12.5px]' : isA4 ? 'text-2xl' : 'text-[15px]'
-          )}
-        >
-          {data.gymName}
-        </h2>
+        <div className="flex flex-col items-center justify-center gap-1">
+          <AkhlijLogo
+            variant="mono"
+            size={is58 ? 22 : isA4 ? 38 : 28}
+            className="text-black"
+          />
+          <h2
+            dir="ltr"
+            className={cn(
+              'font-black tracking-tight text-black thermal-isolate',
+              is58 ? 'text-[12.5px]' : isA4 ? 'text-2xl' : 'text-[15px]'
+            )}
+          >
+            {data.gymName}
+          </h2>
+        </div>
+        {(data.gymAddress || data.gymPhone) && (
+          <div className={cn('text-black font-semibold leading-snug', is58 ? 'text-[8px]' : isA4 ? 'text-xs' : 'text-[9.5px]')}>
+            {data.gymAddress && <p>{data.gymAddress}</p>}
+            {data.gymPhone && (
+              <p dir="ltr" className="tabular-nums thermal-isolate">
+                {data.gymPhone}
+              </p>
+            )}
+          </div>
+        )}
         <p
           className={cn(
             'font-bold text-black',
@@ -292,13 +310,24 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
           is58 ? 'pt-2 space-y-1' : isA4 ? 'pt-4 space-y-1.5' : 'pt-2.5 space-y-1'
         )}
       >
+        {data.gymHours && (
+          <p
+            dir="ltr"
+            className={cn(
+              'font-bold text-black tabular-nums thermal-isolate',
+              is58 ? 'text-[8px]' : isA4 ? 'text-xs' : 'text-[9.5px]'
+            )}
+          >
+            {data.gymHours}
+          </p>
+        )}
         <p
           className={cn(
             'font-extrabold text-black',
             is58 ? 'text-[9.5px]' : isA4 ? 'text-sm' : 'text-[11px]'
           )}
         >
-          مرحبا بك فالقاعة فأي وقت!
+          {data.gymFooterNote || 'مرحبا بك فالقاعة فأي وقت!'}
         </p>
         <p
           className={cn(

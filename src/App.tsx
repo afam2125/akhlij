@@ -14,6 +14,7 @@ import {
   QrCode,
   RefreshCw,
   Search,
+  Settings as SettingsIcon,
   ShieldCheck,
   SlidersHorizontal,
   UserCheck,
@@ -92,6 +93,8 @@ import { MemberCardModal } from '@/components/modals/MemberCardModal';
 import { MemberDetailModal } from '@/components/modals/MemberDetailModal';
 import { ProfileMenu } from '@/components/layout/ProfileMenu';
 import { OwnerAppShell } from '@/components/owner/OwnerAppShell';
+import { LoginHub } from '@/components/auth/LoginHub';
+import { GymSettingsModal } from '@/components/modals/GymSettingsModal';
 import { GerantMobileShell } from '@/components/gerant/GerantMobileShell';
 import { useAccentTheme } from '@/hooks/useAccentTheme';
 import { cn } from '@/lib/utils';
@@ -102,6 +105,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<AppView>('dashboard');
   const [membersFilterPreset, setMembersFilterPreset] = useState<MemberFilterPreset>('all');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [gymSettingsOpen, setGymSettingsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Live Cloudflare D1 state (single source of truth)
@@ -502,75 +506,24 @@ export default function App() {
     );
   }
 
-  // Simple two-key login screen (ONLY shown when no key is saved or server returns 401)
+  // Branded Gym Hub login screen (ONLY shown when no key is saved or server returns 401)
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-6">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_var(--accent-primary-glow)]">
-                <Dumbbell className="h-5 w-5" />
-              </div>
-              <div className="leading-tight">
-                <h1 className="text-lg font-extrabold text-[var(--text-primary)]">{t.brandName}</h1>
-                <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.brandSubtitle}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => switchLanguage(lang === 'ar' ? 'fr' : 'ar')}
-              className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-extrabold uppercase text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              {lang === 'ar' ? 'FR' : 'AR'}
-            </button>
-          </div>
-
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="access-key-input" className="flex items-center gap-1.5 text-sm font-bold">
-                <KeyRound className="h-4 w-4 text-[var(--accent-volt)]" />
-                <span>{lang === 'ar' ? 'مفتاح الدخول' : 'Clé d’accès'}</span>
-              </Label>
-              <Input
-                id="access-key-input"
-                type="password"
-                dir="ltr"
-                value={accessKeyInput}
-                onChange={(e) => {
-                  setAccessKeyInput(e.target.value);
-                  if (loginError) setLoginError(null);
-                }}
-                placeholder="••••••••"
-                autoFocus
-                required
-                className="h-12 text-base font-mono"
-              />
-              {loginError && (
-                <p className="text-xs font-bold text-[var(--accent-rose)]">{loginError}</p>
-              )}
-            </div>
-
-            <Button
-              type="submit"
-              size="lg"
-              disabled={!accessKeyInput.trim() || loginSubmitting}
-              className="w-full"
-            >
-              <span>
-                {loginSubmitting
-                  ? (lang === 'ar' ? 'جاري التحقق...' : 'Vérification...')
-                  : (lang === 'ar' ? 'دخول' : 'Connexion')}
-              </span>
-            </Button>
-          </form>
-
-          <p className="text-center text-xs text-[var(--text-muted)]">
-            {lang === 'ar'
-              ? 'يتم حفظ المفتاح في هذا الجهاز ولن يُطلب عند التحديث.'
-              : 'La clé reste enregistrée sur cet appareil.'}
-          </p>
-        </div>
+      <>
+        <LoginHub
+          lang={lang}
+          theme={theme}
+          accessKeyInput={accessKeyInput}
+          loginError={loginError}
+          loginSubmitting={loginSubmitting}
+          onChangeAccessKey={(val) => {
+            setAccessKeyInput(val);
+            if (loginError) setLoginError(null);
+          }}
+          onSubmit={handleLoginSubmit}
+          onSwitchLanguage={switchLanguage}
+          onToggleTheme={toggleTheme}
+        />
         <Toaster
           theme={theme}
           richColors
@@ -578,7 +531,7 @@ export default function App() {
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
           className="no-print"
         />
-      </div>
+      </>
     );
   }
 
@@ -625,6 +578,7 @@ export default function App() {
           onSwitchLanguage={switchLanguage}
           onToggleTheme={toggleTheme}
           onLogout={handleLogout}
+          onOpenGymSettings={() => setGymSettingsOpen(true)}
           members={memberSummaries}
           payments={rawPayments}
           expenses={rawExpenses}
@@ -962,6 +916,16 @@ export default function App() {
                 <span className="hidden sm:inline">{t.common.addMember}</span>
               </Button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setGymSettingsOpen(true)}
+              aria-label={lang === 'ar' ? 'إعدادات القاعة' : 'Paramètres du club'}
+              title={lang === 'ar' ? 'إعدادات القاعة' : 'Paramètres du club'}
+              className="hidden md:inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              <SettingsIcon className="h-4.5 w-4.5" />
+            </button>
 
             <ProfileMenu
               role={userRole}
@@ -1371,6 +1335,12 @@ export default function App() {
         onSendReceipt={(payment, updatedMember) => {
           setReceiptState({ payment, member: updatedMember });
         }}
+      />
+
+      <GymSettingsModal
+        open={gymSettingsOpen}
+        onOpenChange={setGymSettingsOpen}
+        lang={lang}
       />
 
       <ReceiptModal

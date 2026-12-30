@@ -4,25 +4,25 @@
 :root,
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #090d14;
-  --bg-surface: #111827;
-  --bg-surface-2: #161f31;
-  --bg-surface-hover: #1b263b;
-  --bg-header: rgba(17, 24, 39, 0.88);
-  --bg-input: #0b111b;
-  --bg-overlay: rgba(3, 6, 12, 0.72);
-  --border-line: #1f2937;
+  --bg-canvas: #0f172a;
+  --bg-surface: #1e293b;
+  --bg-surface-2: #172033;
+  --bg-surface-hover: #27354a;
+  --bg-header: rgba(15, 23, 42, 0.9);
+  --bg-input: #0f172a;
+  --bg-overlay: rgba(2, 6, 23, 0.74);
+  --border-line: #2a374c;
   --border-strong: #334155;
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  /* Role-scoped Accent Theme Defaults (Cobalt) */
-  --accent-primary: #2563eb;
-  --accent-primary-hover: #3b82f6;
-  --accent-primary-ink: #ffffff;
-  --accent-primary-soft: rgba(37, 99, 235, 0.15);
-  --accent-primary-border: rgba(59, 130, 246, 0.42);
-  --accent-primary-glow: rgba(37, 99, 235, 0.28);
+  /* Brand Accent Default: Athletic Emerald */
+  --accent-primary: #10b981;
+  --accent-primary-hover: #059669;
+  --accent-primary-ink: #052e16;
+  --accent-primary-soft: rgba(16, 185, 129, 0.16);
+  --accent-primary-border: rgba(16, 185, 129, 0.42);
+  --accent-primary-glow: rgba(16, 185, 129, 0.26);
   /* Legacy accent tokens follow active role-scoped theme */
   --accent-volt: var(--accent-primary);
   --accent-volt-hover: var(--accent-primary-hover);
@@ -33,15 +33,15 @@ html.dark {
   --accent-cyan: #22d3ee;
   --accent-cyan-soft: rgba(34, 211, 238, 0.13);
   --accent-cyan-border: rgba(34, 211, 238, 0.34);
-  --accent-amber: #fbbf24;
-  --accent-amber-soft: rgba(251, 191, 36, 0.14);
-  --accent-amber-border: rgba(251, 191, 36, 0.36);
-  --accent-rose: #fb7185;
-  --accent-rose-soft: rgba(251, 113, 133, 0.14);
-  --accent-rose-border: rgba(251, 113, 133, 0.36);
-  --accent-emerald: #34d399;
-  --accent-emerald-soft: rgba(52, 211, 153, 0.14);
-  --accent-emerald-border: rgba(52, 211, 153, 0.36);
+  --accent-amber: #f59e0b;
+  --accent-amber-soft: rgba(245, 158, 11, 0.15);
+  --accent-amber-border: rgba(245, 158, 11, 0.38);
+  --accent-rose: #ef4444;
+  --accent-rose-soft: rgba(239, 68, 68, 0.15);
+  --accent-rose-border: rgba(239, 68, 68, 0.38);
+  --accent-emerald: #10b981;
+  --accent-emerald-soft: rgba(16, 185, 129, 0.15);
+  --accent-emerald-border: rgba(16, 185, 129, 0.38);
   --shadow-panel: 0 2px 12px rgba(0, 0, 0, 0.35);
   --grid-accent: rgba(148, 163, 184, 0.036);
   --grid-line: rgba(255, 255, 255, 0.025);
@@ -94,8 +94,27 @@ html.light {
   --tooltip-text: #0f172a;
 }
 
-/* Role-Scoped Accent Theme Presets (Cobalt default, Teal, Burnished Gold) */
+/* Role-Scoped Accent Theme Presets (Athletic Emerald default, Cobalt, Teal, Burnished Gold) */
 :root,
+html[data-accent="emerald"] {
+  --accent-primary: #10b981;
+  --accent-primary-hover: #059669;
+  --accent-primary-ink: #052e16;
+  --accent-primary-soft: rgba(16, 185, 129, 0.16);
+  --accent-primary-border: rgba(16, 185, 129, 0.42);
+  --accent-primary-glow: rgba(16, 185, 129, 0.26);
+}
+
+html.light[data-accent="emerald"],
+html.light {
+  --accent-primary: #10b981;
+  --accent-primary-hover: #059669;
+  --accent-primary-ink: #ffffff;
+  --accent-primary-soft: rgba(16, 185, 129, 0.12);
+  --accent-primary-border: rgba(5, 150, 105, 0.34);
+  --accent-primary-glow: rgba(16, 185, 129, 0.22);
+}
+
 html[data-accent="cobalt"] {
   --accent-primary: #2563eb;
   --accent-primary-hover: #3b82f6;
@@ -105,8 +124,7 @@ html[data-accent="cobalt"] {
   --accent-primary-glow: rgba(37, 99, 235, 0.28);
 }
 
-html.light[data-accent="cobalt"],
-html.light {
+html.light[data-accent="cobalt"] {
   --accent-primary: #2563eb;
   --accent-primary-hover: #3b82f6;
   --accent-primary-ink: #ffffff;

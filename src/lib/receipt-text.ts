@@ -1,4 +1,5 @@
 import type { Language, Member, Payment, PlanDuration, SportPlan } from '@/types/gym';
+import type { GymSettings, WhatsappLang } from './gym-settings';
 import {
   formatMoroccanPhoneForWhatsApp,
   getSportDisplayName,
@@ -86,13 +87,18 @@ export interface ReceiptData {
   planEndDate: string;
   insuranceText: string;
   paymentTypeLabel: string | null;
+  gymPhone: string;
+  gymAddress: string;
+  gymHours: string;
+  gymFooterNote: string;
 }
 
 export function buildReceiptData(
   payment: Payment,
   member: Member,
   sportPlan: SportPlan | null,
-  lang: Language
+  lang: Language,
+  gymSettings?: Partial<GymSettings>
 ): ReceiptData {
   const isAr = lang === 'ar';
   const isVoided = Boolean(payment.voidedAt);
@@ -155,6 +161,10 @@ export function buildReceiptData(
     planEndDate,
     insuranceText,
     paymentTypeLabel,
+    gymPhone: (gymSettings?.phone || '').trim(),
+    gymAddress: (gymSettings?.address || '').trim(),
+    gymHours: (gymSettings?.hours || '').trim(),
+    gymFooterNote: (gymSettings?.footer_note || '').trim(),
   };
 }
 
@@ -163,13 +173,14 @@ export function buildReceiptData(
  * amounts, and Latin brand name so RTL/LTR lines never scramble.
  * Strictly excludes internal notes, void reasons, audit logs, and staff salaries.
  */
-export function buildReceiptShareText(
+function buildSingleLangShareText(
   payment: Payment,
   member: Member,
   sportPlan: SportPlan | null,
-  lang: Language
+  lang: Language,
+  gymSettings?: Partial<GymSettings>
 ): string {
-  const d = buildReceiptData(payment, member, sportPlan, lang);
+  const d = buildReceiptData(payment, member, sportPlan, lang, gymSettings);
 
   if (lang === 'ar') {
     const gymLine = isolateLTR(d.gymName);
@@ -178,6 +189,9 @@ export function buildReceiptShareText(
     const endDateIsolated = isolateLTR(d.planEndDate);
     const hasLatinService = /[A-Za-z]/.test(d.serviceLabel);
     const serviceValue = hasLatinService ? isolateLTR(d.serviceLabel) : d.serviceLabel;
+    const footerLines: string[] = [];
+    if (d.gymFooterNote) footerLines.push(d.gymFooterNote);
+    if (d.gymPhone) footerLines.push(`الهاتف: ${isolateLTR(d.gymPhone)}`);
 
     if (d.isVoided) {
       return [
@@ -193,6 +207,7 @@ export function buildReceiptShareText(
         `• المرجع: ${refLine}`,
         '',
         'لأي استفسار، مرحبا بك فمكتب الاستقبال.',
+        ...footerLines,
       ].join('\n');
     }
 
@@ -208,11 +223,16 @@ export function buildReceiptShareText(
       `• المرجع: ${refLine}`,
       '',
       'مرحبا بك فالقاعة فأي وقت!',
+      ...footerLines,
     ].join('\n');
   }
 
   // French (LTR)
   const refLineFr = `${d.refCode} • ${d.txDate}`;
+  const footerLinesFr: string[] = [];
+  if (d.gymFooterNote) footerLinesFr.push(d.gymFooterNote);
+  if (d.gymPhone) footerLinesFr.push(`Tél : ${d.gymPhone}`);
+
   if (d.isVoided) {
     return [
       'AVIS D’ANNULATION — Annulé',
@@ -227,6 +247,7 @@ export function buildReceiptShareText(
       `• Référence : ${refLineFr}`,
       '',
       'Pour toute information, veuillez passer à l’accueil.',
+      ...footerLinesFr,
     ].join('\n');
   }
 
@@ -242,7 +263,23 @@ export function buildReceiptShareText(
     `• Référence : ${refLineFr}`,
     '',
     'Bienvenue à la salle à tout moment !',
+    ...footerLinesFr,
   ].join('\n');
+}
+
+export function buildReceiptShareText(
+  payment: Payment,
+  member: Member,
+  sportPlan: SportPlan | null,
+  lang: WhatsappLang,
+  gymSettings?: Partial<GymSettings>
+): string {
+  if (lang === 'both') {
+    const arText = buildSingleLangShareText(payment, member, sportPlan, 'ar', gymSettings);
+    const frText = buildSingleLangShareText(payment, member, sportPlan, 'fr', gymSettings);
+    return `${arText}\n\n──────────\n\n${frText}`;
+  }
+  return buildSingleLangShareText(payment, member, sportPlan, lang, gymSettings);
 }
 
 /** Build a normalized WhatsApp deep link (06/07 -> 2126/2127, spaces stripped). */

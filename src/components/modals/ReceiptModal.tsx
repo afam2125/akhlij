@@ -31,6 +31,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  getSavedDefaultPaperSize,
+  saveDefaultPaperSize,
+  useGymSettings,
+  type WhatsappLang,
+} from '@/lib/gym-settings';
 import { cn } from '@/lib/utils';
 
 type ReceiptPreviewTab = 'whatsapp' | 'ticket';
@@ -63,20 +69,30 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   sportsPlans,
   lang,
 }) => {
-  const [receiptLang, setReceiptLang] = useState<Language>(lang);
-  const [paperSize, setPaperSize] = useState<ReceiptPaperSize>('80mm');
-  const [printSize, setPrintSize] = useState<ReceiptPaperSize>('80mm');
-  const [lastThermalSize, setLastThermalSize] = useState<'80mm' | '58mm'>('80mm');
+  const { settings: gymSettings } = useGymSettings();
+  const [receiptLang, setReceiptLang] = useState<WhatsappLang>(gymSettings.whatsapp_lang || lang);
+  const [paperSize, setPaperSize] = useState<ReceiptPaperSize>(() => getSavedDefaultPaperSize());
+  const [printSize, setPrintSize] = useState<ReceiptPaperSize>(() => getSavedDefaultPaperSize());
+  const [lastThermalSize, setLastThermalSize] = useState<'80mm' | '58mm'>(() => {
+    const saved = getSavedDefaultPaperSize();
+    return saved === '58mm' ? '58mm' : '80mm';
+  });
   const [previewTab, setPreviewTab] = useState<ReceiptPreviewTab>('whatsapp');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setReceiptLang(lang);
+      const savedSize = getSavedDefaultPaperSize();
+      setPaperSize(savedSize);
+      setPrintSize(savedSize);
+      if (savedSize === '80mm' || savedSize === '58mm') {
+        setLastThermalSize(savedSize);
+      }
+      setReceiptLang(gymSettings.whatsapp_lang || lang);
       setCopied(false);
       setPreviewTab('whatsapp');
     }
-  }, [open, lang]);
+  }, [open, lang, gymSettings.whatsapp_lang]);
 
   useEffect(() => {
     const handleAfterPrint = () => {
@@ -97,20 +113,22 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     [payment, sportsPlans]
   );
 
+  const ticketLang: Language = receiptLang === 'fr' ? 'fr' : 'ar';
+
   const data = useMemo(
     () =>
       payment && member
-        ? buildReceiptData(payment, member, sportPlan, receiptLang)
+        ? buildReceiptData(payment, member, sportPlan, ticketLang, gymSettings)
         : null,
-    [payment, member, sportPlan, receiptLang]
+    [payment, member, sportPlan, ticketLang, gymSettings]
   );
 
   const shareText = useMemo(
     () =>
       payment && member
-        ? buildReceiptShareText(payment, member, sportPlan, receiptLang)
+        ? buildReceiptShareText(payment, member, sportPlan, receiptLang, gymSettings)
         : '',
-    [payment, member, sportPlan, receiptLang]
+    [payment, member, sportPlan, receiptLang, gymSettings]
   );
 
   const waUrl = useMemo(
@@ -125,12 +143,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   if (!payment || !member || !data) return null;
 
   const isModalAr = lang === 'ar';
-  const isReceiptAr = receiptLang === 'ar';
+  const isReceiptAr = receiptLang !== 'fr';
   const isVoided = data.isVoided;
 
   const handleSelectPaperSize = (size: ReceiptPaperSize) => {
     setPaperSize(size);
     setPrintSize(size);
+    saveDefaultPaperSize(size);
     if (size === '80mm' || size === '58mm') {
       setLastThermalSize(size);
     }
@@ -258,7 +277,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           {/* Language Toggle + Preview Tab Switcher */}
           <div className="no-print flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-1">
-              {(['ar', 'fr'] as Language[]).map((opt) => {
+              {(['ar', 'fr', 'both'] as WhatsappLang[]).map((opt) => {
                 const active = receiptLang === opt;
                 return (
                   <button
@@ -266,13 +285,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     type="button"
                     onClick={() => setReceiptLang(opt)}
                     className={cn(
-                      'rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
+                      'rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap',
                       active
                         ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]'
                         : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     )}
                   >
-                    {opt === 'ar' ? 'العربية' : 'Français'}
+                    {opt === 'ar' ? 'العربية' : opt === 'fr' ? 'Français' : 'AR + FR'}
                   </button>
                 );
               })}
