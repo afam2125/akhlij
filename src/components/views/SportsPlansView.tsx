@@ -44,6 +44,12 @@ import {
 } from '@/components/ui/dialog';
 import { AgeBadge } from '@/components/shared/StatusText';
 import { D1StatusCard } from '@/components/shared/CloudSyncBadge';
+import {
+  SportPackIcon,
+  SportPackWatermark,
+  detectSportPackKind,
+  getPackVisualTheme,
+} from '@/components/sports/SportPackVisuals';
 
 
 interface SportsPlansViewProps {
@@ -277,24 +283,34 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {sportsPlans.map((plan) => {
-            const palette = BADGE_COLOR_STYLES[plan.colorBadge] ?? BADGE_COLOR_STYLES.emerald;
-            const topBorder =
-              TOP_BORDER_BY_COLOR[plan.colorBadge] ?? 'border-t-[var(--accent-volt)]';
+            const packKind = detectSportPackKind(plan);
+            const visual = getPackVisualTheme(packKind);
             return (
               <Card
                 key={plan.id}
-                className={`border-t-[3px] ${topBorder} overflow-hidden hover:border-[var(--border-strong)] transition-all ${
+                className={`relative overflow-hidden border-t-[3px] ${visual.topBorderClass} ${visual.borderHoverClass} transition-all ${
                   !plan.isActive ? 'opacity-60' : ''
                 }`}
               >
-                <CardContent className="p-5 space-y-4">
+                {/* Soft corner color tint */}
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-0 ${visual.cornerTintClass}`}
+                />
+                {/* Large subtle monochrome SVG silhouette watermark */}
+                <SportPackWatermark
+                  kind={packKind}
+                  isAr={lang === 'ar'}
+                  className={visual.watermarkColorClass}
+                />
+                <CardContent className="relative z-10 p-5 space-y-4">
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
                       <div
-                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${palette.bg} ${palette.text} ${palette.border}`}
+                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border ${visual.iconBoxClass}`}
                       >
-                        <Dumbbell className="h-5.5 w-5.5" />
+                        <SportPackIcon kind={packKind} />
                       </div>
                       <div className="min-w-0 space-y-1">
                         <h3 className="text-lg font-extrabold text-[var(--text-primary)] leading-snug">
@@ -362,7 +378,7 @@ export const SportsPlansView: React.FC<SportsPlansViewProps> = ({
                     {DURATION_ORDER.map((dur) => (
                       <div
                         key={dur}
-                        className="rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-line)] px-2.5 py-2.5 text-center"
+                        className="rounded-xl bg-[var(--bg-surface-2)]/95 backdrop-blur-[1px] border border-[var(--border-line)] px-2.5 py-2.5 text-center"
                       >
                         <p className="text-xs font-semibold text-[var(--text-muted)] truncate">
                           {t.plans[dur].split('(')[0].trim()}
