@@ -620,8 +620,10 @@ export default function App() {
       <div className="no-print md:hidden min-h-screen w-full overflow-x-hidden">
         <GerantMobileShell
           lang={lang}
+          theme={theme}
           t={t}
           onSwitchLanguage={switchLanguage}
+          onToggleTheme={toggleTheme}
           onLogout={handleLogout}
           members={memberSummaries}
           payments={rawPayments}

@@ -4,7 +4,9 @@ import {
   Home,
   LogOut,
   Menu,
+  Moon,
   Search,
+  Sun,
   Users,
   Wallet,
   WifiOff,
@@ -35,8 +37,10 @@ type GerantMobileTab = 'today' | 'members' | 'caisse';
 
 interface GerantMobileShellProps {
   lang: Language;
+  theme: 'dark' | 'light';
   t: Translations;
   onSwitchLanguage: (next: Language) => void;
+  onToggleTheme: () => void;
   onLogout: () => void;
   members: MemberWithSummary[];
   payments: Payment[];
@@ -60,8 +64,10 @@ interface GerantMobileShellProps {
 
 export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
   lang,
+  theme,
   t,
   onSwitchLanguage,
+  onToggleTheme,
   onLogout,
   members,
   payments,
@@ -264,7 +270,39 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
               </div>
             </div>
 
-            {/* 2. is_demo Data Indicator Badge (if active) */}
+            {/* 2. Theme Toggle (Dark / Light) */}
+            <div className="space-y-2">
+              <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--text-muted)]">
+                {theme === 'dark' ? (
+                  <Moon className="h-3.5 w-3.5" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5" />
+                )}
+                <span>{isAr ? 'المظهر' : 'Thème'}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTheme();
+                  setDrawerOpen(false);
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-3 py-2.5 text-xs font-extrabold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="h-4 w-4 shrink-0" />
+                    <span>{isAr ? 'الوضع الفاتح' : 'Mode clair'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="h-4 w-4 shrink-0" />
+                    <span>{isAr ? 'الوضع الداكن' : 'Mode sombre'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* 3. is_demo Data Indicator Badge (if active) */}
             {demoCounts.total > 0 && (
               <div className="rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-3.5 py-2.5 space-y-0.5">
                 <p className="text-xs font-black text-[var(--accent-amber)]">

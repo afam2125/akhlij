@@ -109,8 +109,8 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
   const tabHeaderTitle =
     activeTab === 'today'
       ? isAr
-        ? 'مرحباً، المالك'
-        : 'Bonjour, Propriétaire'
+        ? 'مرحباً، السيد أقبلي'
+        : 'Bonjour, M. Akabli'
       : activeTab === 'treasury'
         ? isAr
           ? 'الصندوق والاتجاهات'
