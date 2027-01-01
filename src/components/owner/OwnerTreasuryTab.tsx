@@ -22,6 +22,14 @@ import {
 } from '@/lib/expense-buckets';
 import { fetchAuditLogsFromD1 } from '@/lib/d1-api';
 import {
+  formatAuditActionLabel,
+  formatAuditRoleLabel,
+  formatAuditTargetAmount,
+  formatRawAuditJson,
+  getAuditAlertTone,
+  hasRawAuditDetails,
+} from '@/lib/audit-format';
+import {
   formatMonthLabel,
   formatMonthShort,
   getRecordMonthKey,
@@ -50,6 +58,7 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [expandedAuditId, setExpandedAuditId] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -472,21 +481,119 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
                   : 'Aucune entrée pour ce mois'}
               </p>
             ) : (
-              monthAuditLogs.slice(0, 25).map((log) => (
-                <div key={log.id} className="px-4 py-2.5 space-y-0.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-extrabold text-[var(--text-primary)] truncate">
-                      {log.action} · {log.entityType}
-                    </span>
-                    <span className="shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
-                      {log.actorRole}
-                    </span>
+              monthAuditLogs.slice(0, 25).map((log) => {
+                const tone = getAuditAlertTone(log.action);
+                const actionText = formatAuditActionLabel(log.action, log.entityType, lang);
+                const roleText = formatAuditRoleLabel(log.actorRole, lang);
+                const { target, amountText, noteText } = formatAuditTargetAmount(log, lang);
+                const isExpanded = expandedAuditId === log.id;
+                const canExpand = hasRawAuditDetails(log);
+
+                return (
+                  <div
+                    key={log.id}
+                    className={cn(
+                      'px-4 py-3 transition-colors',
+                      tone === 'danger' && 'bg-[var(--accent-rose-soft)]/35',
+                      tone === 'warning' && 'bg-[var(--accent-amber-soft)]/35'
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-snug">
+                          <span
+                            className={cn(
+                              'font-extrabold',
+                              tone === 'danger'
+                                ? 'text-[var(--accent-rose)]'
+                                : tone === 'warning'
+                                  ? 'text-[var(--accent-amber)]'
+                                  : 'text-[var(--text-primary)]'
+                            )}
+                          >
+                            {actionText}
+                          </span>
+                          {target && (
+                            <span className="font-semibold text-[var(--text-secondary)] truncate max-w-[200px]">
+                              — {target}
+                            </span>
+                          )}
+                          {amountText && (
+                            <span
+                              dir="ltr"
+                              className="font-num tabular-nums text-[12px] font-black text-[var(--text-primary)]"
+                            >
+                              {amountText}
+                            </span>
+                          )}
+                          {log.isDemo && (
+                            <span className="rounded-md border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
+                              {isAr ? 'تجريبي' : 'Test'}
+                            </span>
+                          )}
+                        </div>
+
+                        {noteText && (
+                          <p className="text-[11px] font-medium text-[var(--text-secondary)] truncate">
+                            {noteText}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <p
+                            className="text-[11px] font-medium text-[var(--text-muted)] font-num tabular-nums"
+                            dir="ltr"
+                          >
+                            {formatDateTime(log.createdAt, lang)}
+                          </p>
+
+                          {canExpand && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedAuditId((curr) => (curr === log.id ? null : log.id))
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                            >
+                              <span>{isAr ? 'التفاصيل' : 'Détails'}</span>
+                              <ChevronDown
+                                className={cn(
+                                  'h-3 w-3 transition-transform duration-150',
+                                  isExpanded && 'rotate-180'
+                                )}
+                              />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <span className="shrink-0 rounded-md border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                        {roleText}
+                      </span>
+                    </div>
+
+                    {isExpanded && canExpand && (
+                      <div
+                        dir="ltr"
+                        className="mt-2.5 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/80 p-3 space-y-1.5 text-[11px] text-[var(--text-secondary)]"
+                      >
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-[var(--text-muted)]">
+                          <span>
+                            {log.action} · {log.entityType}
+                            {log.entityId ? ` #${log.entityId}` : ''}
+                          </span>
+                          {log.ipOrUa && <span className="truncate max-w-full">{log.ipOrUa}</span>}
+                        </div>
+                        {log.summaryJson && (
+                          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                            {formatRawAuditJson(log.summaryJson)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <p className="text-[10px] font-semibold text-[var(--text-muted)] font-num tabular-nums" dir="ltr">
-                    {formatDateTime(log.createdAt, lang)}
-                  </p>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

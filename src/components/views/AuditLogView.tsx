@@ -1,8 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { ChevronDown, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { AuditLogEntry, Language } from '@/types/gym';
 import { formatDateTime } from '@/lib/business-logic';
 import { fetchAuditLogsFromD1 } from '@/lib/d1-api';
+import {
+  formatAuditActionFilterLabel,
+  formatAuditActionLabel,
+  formatAuditRoleLabel,
+  formatAuditTargetAmount,
+  formatRawAuditJson,
+  getAuditAlertTone,
+  hasRawAuditDetails,
+} from '@/lib/audit-format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,25 +22,12 @@ interface AuditLogViewProps {
   lang: Language;
 }
 
-function summarizeJson(raw: string | null): string {
-  if (!raw) return '—';
-  try {
-    const obj = JSON.parse(raw) as Record<string, unknown>;
-    const entries = Object.entries(obj)
-      .filter(([, v]) => v !== null && v !== undefined && v !== '')
-      .slice(0, 5)
-      .map(([k, v]) => `${k}: ${String(v)}`);
-    return entries.length > 0 ? entries.join(' · ') : '—';
-  } catch {
-    return raw.slice(0, 140);
-  }
-}
-
 export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
   const isAr = lang === 'ar';
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const [actionFilter, setActionFilter] = useState<string>('all');
   const [roleFilter, setRoleFilter] = useState<'all' | 'owner' | 'gerant'>('all');
@@ -57,8 +53,8 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
         err instanceof Error
           ? err.message
           : isAr
-            ? 'تعذر تحميل سجل التدقيق'
-            : 'Impossible de charger le journal d’audit'
+            ? 'تعذر تحميل سجل العمليات'
+            : 'Impossible de charger le journal des opérations'
       );
     } finally {
       setLoading(false);
@@ -69,53 +65,20 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
     void loadLogs();
   }, [loadLogs]);
 
-  const actionLabel = (action: string): string => {
-    const map: Record<string, { ar: string; fr: string }> = {
-      create: { ar: 'إنشاء', fr: 'Création' },
-      update: { ar: 'تعديل', fr: 'Modification' },
-      void: { ar: 'إلغاء', fr: 'Annulation' },
-      unpaid: { ar: 'غير مدفوع', fr: 'Non payé' },
-      partial: { ar: 'دفع جزئي', fr: 'Paiement partiel' },
-      balance_settlement: { ar: 'تسوية رصيد', fr: 'Règlement solde' },
-      price_override: { ar: 'تعديل ثمن', fr: 'Tarif modifié' },
-      demo_purge: { ar: 'مسح تجريبي', fr: 'Purge test' },
-      closeout: { ar: 'إغلاق صندوق', fr: 'Clôture' },
-      json_export: { ar: 'تصدير JSON', fr: 'Export JSON' },
-      excel_export: { ar: 'تصدير Excel', fr: 'Export Excel' },
-      csv_export: { ar: 'تصدير CSV', fr: 'Export CSV' },
-    };
-    const found = map[action.toLowerCase()];
-    return found ? (isAr ? found.ar : found.fr) : action;
-  };
-
-  const actionTone = (action: string): string => {
-    const a = action.toLowerCase();
-    if (a === 'void' || a === 'demo_purge' || a === 'unpaid') {
-      return 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]';
-    }
-    if (a === 'balance_settlement' || a === 'closeout') {
-      return 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]';
-    }
-    if (a === 'partial' || a === 'price_override' || a.includes('export')) {
-      return 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]';
-    }
-    return 'border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]';
-  };
-
   return (
     <div className="space-y-4">
       <Card>
         <CardHeader className="pb-4 border-b border-[var(--border-line)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <CardTitle className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-[var(--accent-cyan)]" />
-                <span>{isAr ? 'سجل التدقيق (للقراءة فقط)' : 'Journal d’audit (lecture seule)'}</span>
+                <ShieldCheck className="h-5 w-5 text-[var(--accent-volt)] shrink-0" />
+                <span>{isAr ? 'سجل العمليات المحاسبية' : 'Journal comptable'}</span>
               </CardTitle>
               <CardDescription className="mt-1">
                 {isAr
-                  ? 'سجل غير قابل للتعديل يوثق كل عملية إنشاء أو تعديل أو دفع جزئي أو تسوية رصيد أو تغيير ثمن أو إلغاء أو إغلاق صندوق.'
-                  : 'Historique immuable retraçant chaque création, modification, paiement partiel, règlement, modification de tarif, annulation et clôture.'}
+                  ? 'سجل للقراءة فقط يوثق جميع المداخيل والمصاريف والتعديلات والإلغاءات وإغلاقات الصندوق.'
+                  : 'Historique en lecture seule retraçant les encaissements, dépenses, modifications, annulations et clôtures.'}
               </CardDescription>
             </div>
             <Button
@@ -125,7 +88,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
                 void loadLogs();
               }}
               disabled={loading}
-              className="h-10 rounded-xl"
+              className="h-10 rounded-xl shrink-0"
             >
               <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
               <span>{isAr ? 'تحديث' : 'Actualiser'}</span>
@@ -134,48 +97,54 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
         </CardHeader>
 
         <CardContent className="pt-4">
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap items-center gap-2.5">
             <NativeSelect
               value={actionFilter}
               onChange={(e) => setActionFilter(e.target.value)}
-              className="w-44 rounded-xl"
-              aria-label="Action"
+              className="w-full lg:w-48 rounded-xl"
+              aria-label={isAr ? 'نوع العملية' : 'Type d’opération'}
             >
-              <option value="all">{isAr ? 'كل الإجراءات' : 'Toutes actions'}</option>
-              <option value="create">{actionLabel('create')}</option>
-              <option value="update">{actionLabel('update')}</option>
-              <option value="partial">{actionLabel('partial')}</option>
-              <option value="unpaid">{actionLabel('unpaid')}</option>
-              <option value="balance_settlement">{actionLabel('balance_settlement')}</option>
-              <option value="price_override">{actionLabel('price_override')}</option>
-              <option value="void">{actionLabel('void')}</option>
-              <option value="closeout">{actionLabel('closeout')}</option>
-              <option value="demo_purge">{actionLabel('demo_purge')}</option>
-              <option value="json_export">{actionLabel('json_export')}</option>
-              <option value="excel_export">{actionLabel('excel_export')}</option>
-              <option value="csv_export">{actionLabel('csv_export')}</option>
+              <option value="all">{isAr ? 'كل العمليات' : 'Toutes les opérations'}</option>
+              <option value="create">{formatAuditActionFilterLabel('create', lang)}</option>
+              <option value="update">{formatAuditActionFilterLabel('update', lang)}</option>
+              <option value="partial">{formatAuditActionFilterLabel('partial', lang)}</option>
+              <option value="unpaid">{formatAuditActionFilterLabel('unpaid', lang)}</option>
+              <option value="balance_settlement">
+                {formatAuditActionFilterLabel('balance_settlement', lang)}
+              </option>
+              <option value="price_override">
+                {formatAuditActionFilterLabel('price_override', lang)}
+              </option>
+              <option value="void">{formatAuditActionFilterLabel('void', lang)}</option>
+              <option value="closeout">{formatAuditActionFilterLabel('closeout', lang)}</option>
+              <option value="demo_purge">{formatAuditActionFilterLabel('demo_purge', lang)}</option>
+              <option value="json_export">{formatAuditActionFilterLabel('json_export', lang)}</option>
+              <option value="excel_export">
+                {formatAuditActionFilterLabel('excel_export', lang)}
+              </option>
+              <option value="csv_export">{formatAuditActionFilterLabel('csv_export', lang)}</option>
             </NativeSelect>
 
             <NativeSelect
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as 'all' | 'owner' | 'gerant')}
-              className="w-36 rounded-xl"
-              aria-label="Role"
+              className="w-full lg:w-40 rounded-xl"
+              aria-label={isAr ? 'الدور' : 'Rôle'}
             >
-              <option value="all">{isAr ? 'كل الأدوار' : 'Tous rôles'}</option>
-              <option value="gerant">{isAr ? 'المسيّر' : 'Gérant'}</option>
-              <option value="owner">{isAr ? 'المالك' : 'Propriétaire'}</option>
+              <option value="all">{isAr ? 'كل الأدوار' : 'Tous les rôles'}</option>
+              <option value="gerant">{formatAuditRoleLabel('gerant', lang)}</option>
+              <option value="owner">{formatAuditRoleLabel('owner', lang)}</option>
             </NativeSelect>
 
             <NativeSelect
               value={demoFilter}
               onChange={(e) => setDemoFilter(e.target.value as 'all' | '0' | '1')}
-              className="w-40 rounded-xl"
-              aria-label="Scope"
+              className="w-full lg:w-44 rounded-xl"
+              aria-label={isAr ? 'نطاق البيانات' : 'Périmètre'}
             >
-              <option value="all">{isAr ? 'الكل (حقيقية وتجربة)' : 'Tout (réel + test)'}</option>
-              <option value="0">{isAr ? 'بيانات حقيقية فقط' : 'Réelles uniquement'}</option>
-              <option value="1">{isAr ? 'بيانات تدريبية فقط' : 'Test uniquement'}</option>
+              <option value="all">{isAr ? 'الكل (حقيقية وتجريبية)' : 'Tout (réel et test)'}</option>
+              <option value="0">{isAr ? 'بيانات حقيقية فقط' : 'Données réelles'}</option>
+              <option value="1">{isAr ? 'بيانات تجريبية فقط' : 'Données test'}</option>
             </NativeSelect>
 
             <Input
@@ -183,23 +152,23 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
               dir="ltr"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="w-40 h-10 rounded-xl font-num tabular-nums"
-              aria-label="From date"
+              className="w-full lg:w-40 h-10 rounded-xl font-num tabular-nums"
+              aria-label={isAr ? 'من تاريخ' : 'Du'}
             />
             <Input
               type="date"
               dir="ltr"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="w-40 h-10 rounded-xl font-num tabular-nums"
-              aria-label="To date"
+              className="w-full lg:w-40 h-10 rounded-xl font-num tabular-nums"
+              aria-label={isAr ? 'إلى تاريخ' : 'Au'}
             />
           </div>
         </CardContent>
       </Card>
 
       {error && (
-        <div className="rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-4 py-3 text-sm font-bold text-[var(--accent-rose)]">
+        <div className="rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-4 py-3 text-sm font-bold text-[var(--accent-rose)]">
           {error}
         </div>
       )}
@@ -211,73 +180,126 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
           </div>
         ) : logs.length === 0 ? (
           <div className="py-14 text-center text-sm font-semibold text-[var(--text-muted)]">
-            {isAr ? 'لا توجد أحداث مطابقة في سجل التدقيق.' : 'Aucun événement correspondant.'}
+            {isAr ? 'لا توجد عمليات مطابقة في السجل.' : 'Aucune opération correspondante.'}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-[var(--bg-surface-2)] border-b border-[var(--border-line)] text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                <tr>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الدور' : 'Rôle'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الإجراء' : 'Action'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'النوع' : 'Entité'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'التفاصيل' : 'Résumé'}</th>
-                  <th className="py-3 px-4 text-start font-bold">{isAr ? 'الجهاز / IP' : 'Client'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-line)]">
-                {logs.map((entry) => (
-                  <tr
-                    key={entry.id}
-                    className="hover:bg-[var(--bg-surface-hover)]/70 transition-colors"
-                  >
-                    <td className="py-3 px-4 font-num tabular-nums text-xs text-[var(--text-secondary)] whitespace-nowrap">
-                      {formatDateTime(entry.createdAt, lang)}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap font-bold">
-                      {entry.actorRole === 'owner'
-                        ? isAr
-                          ? 'المالك'
-                          : 'Propriétaire'
-                        : isAr
-                          ? 'المسيّر'
-                          : 'Gérant'}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
+          <div className="divide-y divide-[var(--border-line)]">
+            {logs.map((entry) => {
+              const tone = getAuditAlertTone(entry.action);
+              const actionText = formatAuditActionLabel(entry.action, entry.entityType, lang);
+              const roleText = formatAuditRoleLabel(entry.actorRole, lang);
+              const { target, amountText, noteText } = formatAuditTargetAmount(entry, lang);
+              const isExpanded = expandedId === entry.id;
+              const canExpand = hasRawAuditDetails(entry);
+
+              return (
+                <div
+                  key={entry.id}
+                  className={cn(
+                    'px-4 sm:px-5 py-3.5 transition-colors',
+                    tone === 'danger' && 'bg-[var(--accent-rose-soft)]/35',
+                    tone === 'warning' && 'bg-[var(--accent-amber-soft)]/35',
+                    tone === 'neutral' && 'hover:bg-[var(--bg-surface-hover)]/50'
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-snug">
                         <span
                           className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold',
-                            actionTone(entry.action)
+                            'font-extrabold',
+                            tone === 'danger'
+                              ? 'text-[var(--accent-rose)]'
+                              : tone === 'warning'
+                                ? 'text-[var(--accent-amber)]'
+                                : 'text-[var(--text-primary)]'
                           )}
                         >
-                          {actionLabel(entry.action)}
+                          {actionText}
                         </span>
+                        {target && (
+                          <span className="font-semibold text-[var(--text-secondary)] break-words">
+                            — {target}
+                          </span>
+                        )}
+                        {amountText && (
+                          <span
+                            dir="ltr"
+                            className="font-num tabular-nums text-[13px] font-black text-[var(--text-primary)]"
+                          >
+                            {amountText}
+                          </span>
+                        )}
                         {entry.isDemo && (
-                          <span className="rounded-md border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-amber)]">
-                            TEST
+                          <span className="rounded-md border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
+                            {isAr ? 'تجريبي' : 'Test'}
                           </span>
                         )}
                       </div>
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-xs font-semibold text-[var(--text-secondary)]">
-                      {entry.entityType}
-                      {entry.entityId ? ` #${entry.entityId}` : ''}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--text-muted)] max-w-[300px] truncate">
-                      {summarizeJson(entry.summaryJson)}
-                    </td>
-                    <td
-                      className="py-3 px-4 text-[11px] font-mono text-[var(--text-muted)] max-w-[200px] truncate"
+
+                      {noteText && (
+                        <p className="text-xs font-medium text-[var(--text-secondary)] break-words">
+                          {noteText}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-0.5">
+                        <p
+                          className="text-xs font-medium text-[var(--text-muted)] font-num tabular-nums"
+                          dir="ltr"
+                        >
+                          {formatDateTime(entry.createdAt, lang)}
+                        </p>
+
+                        {canExpand && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedId((curr) => (curr === entry.id ? null : entry.id))
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                          >
+                            <span>{isAr ? 'التفاصيل' : 'Détails'}</span>
+                            <ChevronDown
+                              className={cn(
+                                'h-3.5 w-3.5 transition-transform duration-150',
+                                isExpanded && 'rotate-180'
+                              )}
+                            />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <span className="shrink-0 rounded-md border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-secondary)]">
+                      {roleText}
+                    </span>
+                  </div>
+
+                  {isExpanded && canExpand && (
+                    <div
                       dir="ltr"
+                      className="mt-3 rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)]/80 p-3 space-y-1.5 text-xs text-[var(--text-secondary)]"
                     >
-                      {entry.ipOrUa || '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--text-muted)]">
+                        <span>
+                          {entry.action} · {entry.entityType}
+                          {entry.entityId ? ` #${entry.entityId}` : ''}
+                        </span>
+                        {entry.ipOrUa && (
+                          <span className="break-all">{entry.ipOrUa}</span>
+                        )}
+                      </div>
+                      {entry.summaryJson && (
+                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                          {formatRawAuditJson(entry.summaryJson)}
+                        </pre>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </Card>
