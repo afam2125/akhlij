@@ -21,7 +21,7 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
   className,
 }) => {
   const isMono = variant === 'mono';
-  const paddingClass = size >= 56 ? 'p-1.5' : size >= 38 ? 'p-1' : 'p-0.5';
+  const paddingClass = size >= 40 ? 'p-1.5' : 'p-0.5';
 
   return (
     <span

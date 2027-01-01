@@ -244,7 +244,34 @@ export const ExpenseReportA4Modal: React.FC<ExpenseReportA4ModalProps> = ({
           <Button type="button" variant="outline" size="touch" onClick={() => onOpenChange(false)}>
             {t.common.close}
           </Button>
-          <Button type="button" size="touch" onClick={() => window.print()}>
+          <Button
+            type="button"
+            size="touch"
+            onClick={() => {
+              void (async () => {
+                const imgs = Array.from(document.querySelectorAll('.print-receipt-a4 img')) as HTMLImageElement[];
+                await Promise.all(
+                  imgs.map(async (img) => {
+                    if (!img.complete) {
+                      await new Promise<void>((resolve) => {
+                        const timer = window.setTimeout(resolve, 2500);
+                        img.addEventListener('load', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+                        img.addEventListener('error', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+                      });
+                    }
+                    if (typeof img.decode === 'function') {
+                      try {
+                        await img.decode();
+                      } catch {
+                        // ignore decode edge cases
+                      }
+                    }
+                  })
+                );
+                window.print();
+              })();
+            }}
+          >
             <Printer className="h-4.5 w-4.5" />
             <span>{isAr ? 'طباعة / حفظ PDF' : 'Imprimer / PDF'}</span>
           </Button>

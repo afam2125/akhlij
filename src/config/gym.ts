@@ -3,7 +3,7 @@
  * Public-facing only — never place the owner's personal name here.
  */
 
-export const LOGO_SRC = '/akhlij-logo.png';
+export const LOGO_SRC = '/akhlij-crest-v2.png';
 
 export const PALETTE = {
   navy: '#12153B',
