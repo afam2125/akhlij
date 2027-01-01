@@ -403,6 +403,28 @@ html.light[data-accent="gold"] {
 }
 
 
+/* Branded boot splash entrance (GPU transform + opacity only) */
+@keyframes akhlij-splash-crest {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-splash-crest {
+  animation: akhlij-splash-crest 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-splash-crest {
+    animation: none;
+  }
+}
+
 /* Thermal receipt helpers (used both in modal preview and @media print) */
 .thermal-isolate {
   unicode-bidi: isolate;
@@ -414,6 +436,25 @@ html.light[data-accent="gold"] {
 
 .thermal-divider-top {
   border-top: 1px dashed #000000;
+}
+
+.thermal-crest-logo {
+  filter: grayscale(100%) contrast(150%);
+}
+
+.thermal-receipt[data-paper-size="58mm"] .thermal-crest-wrap {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+.thermal-receipt[data-paper-size="80mm"] .thermal-crest-wrap {
+  width: 64px !important;
+  height: 64px !important;
+}
+
+.thermal-receipt[data-paper-size="a4"] .thermal-crest-wrap {
+  width: 72px !important;
+  height: 72px !important;
 }
 
 .receipt-print-portal {
@@ -532,12 +573,23 @@ html.light[data-accent="gold"] {
     border-color: #000000 !important;
   }
 
+  .thermal-crest-logo {
+    filter: grayscale(100%) contrast(150%) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .thermal-receipt[data-paper-size="80mm"] {
     width: 72mm !important;
     max-width: 72mm !important;
     margin: 0 !important;
     padding: 3mm 4mm !important;
     font-size: 11px !important;
+  }
+
+  .thermal-receipt[data-paper-size="80mm"] .thermal-crest-wrap {
+    width: 64px !important;
+    height: 64px !important;
   }
 
   .thermal-receipt[data-paper-size="58mm"] {
@@ -548,12 +600,22 @@ html.light[data-accent="gold"] {
     font-size: 9.5px !important;
   }
 
+  .thermal-receipt[data-paper-size="58mm"] .thermal-crest-wrap {
+    width: 48px !important;
+    height: 48px !important;
+  }
+
   .thermal-receipt[data-paper-size="a4"] {
     width: 170mm !important;
     max-width: 170mm !important;
     margin: 0 auto !important;
     padding: 8mm 10mm !important;
     font-size: 13px !important;
+  }
+
+  .thermal-receipt[data-paper-size="a4"] .thermal-crest-wrap {
+    width: 72px !important;
+    height: 72px !important;
   }
 
   .thermal-void-stamp {

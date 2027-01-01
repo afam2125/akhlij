@@ -164,6 +164,7 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
             >
               <Menu className="h-5 w-5" />
             </button>
+            <AkhlijLogo size={32} variant="badge" />
             <div className="min-w-0 leading-tight">
               <h1 className="truncate text-[15px] sm:text-base font-black text-[var(--text-primary)]">
                 {tabHeaderTitle}

@@ -405,11 +405,10 @@ export function formatMoroccanPhoneForWhatsApp(phone: string): string {
 }
 
 /**
- * Build a WhatsApp reminder URL with a warm Arabic or French renewal message
- * mentioning الجمعية الرياضية اخليج, the member's sport, and expiry date.
+ * Build the localized Arabic/French/bilingual WhatsApp renewal nudge message
+ * containing the member name, active pack, expiry date, and club contact info.
  */
-export function buildWhatsAppReminderUrl(
-  phone: string,
+export function buildWhatsAppReminderMessage(
   fullName: string,
   status: MemberStatus,
   endDate: string | null,
@@ -418,17 +417,16 @@ export function buildWhatsAppReminderUrl(
   lang: Language = 'ar',
   gymSettings?: { phone?: string; footer_note?: string; whatsapp_lang?: 'ar' | 'fr' | 'both' }
 ): string {
-  const waPhone = formatMoroccanPhoneForWhatsApp(phone);
   const firstName = fullName.trim().split(/\s+/)[0] || fullName;
   const sportLabel = sportName && sportName !== '—' ? sportName : '';
   const targetLang = gymSettings?.whatsapp_lang || lang;
-  const gymPhone = (gymSettings?.phone || '').trim();
+  const gymPhone = (gymSettings?.phone || '').trim() || '+212 658 426 695';
   const footerNote = (gymSettings?.footer_note || '').trim();
 
   const buildSingle = (l: Language): string => {
     const extra: string[] = [];
     if (footerNote) extra.push(footerNote);
-    if (gymPhone) extra.push(l === 'fr' ? `Tél : ${gymPhone}` : `الهاتف: ${gymPhone}`);
+    if (gymPhone) extra.push(l === 'fr' ? `Tél / WhatsApp : ${gymPhone}` : `واتساب / الهاتف: ${gymPhone}`);
     const suffix = extra.length > 0 ? `\n\n${extra.join('\n')}` : '';
 
     if (l === 'fr') {
@@ -460,12 +458,39 @@ export function buildWhatsAppReminderUrl(
     return `السلام عليكم ${firstName}،\n\nكنخبروك بلي الاشتراك ديالك${sportText} في\nSalle de sport Akhlij\nسالا${dateInfo}.\n\nمرحبا بك ديما ترجع وتجدد الاشتراك ديالك فالقاعة!${suffix}`;
   };
 
-  const message =
-    targetLang === 'both'
-      ? `${buildSingle('ar')}\n\n──────────\n\n${buildSingle('fr')}`
-      : buildSingle(targetLang);
+  return targetLang === 'both'
+    ? `${buildSingle('ar')}\n\n──────────\n\n${buildSingle('fr')}`
+    : buildSingle(targetLang);
+}
 
-  return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
+/**
+ * Build a WhatsApp reminder URL with a warm Arabic or French renewal message
+ * mentioning Salle de sport Akhlij, the member's sport, and expiry date.
+ */
+export function buildWhatsAppReminderUrl(
+  phone: string,
+  fullName: string,
+  status: MemberStatus,
+  endDate: string | null,
+  daysRemaining: number | null,
+  sportName?: string,
+  lang: Language = 'ar',
+  gymSettings?: { phone?: string; footer_note?: string; whatsapp_lang?: 'ar' | 'fr' | 'both' }
+): string {
+  const waPhone = formatMoroccanPhoneForWhatsApp(phone);
+  const message = buildWhatsAppReminderMessage(
+    fullName,
+    status,
+    endDate,
+    daysRemaining,
+    sportName,
+    lang,
+    gymSettings
+  );
+
+  return waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
 /** Format MAD amount cleanly with western tabular digits. */

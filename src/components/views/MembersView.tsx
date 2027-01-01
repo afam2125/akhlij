@@ -9,6 +9,7 @@ import {
   Search,
   Users,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import type {
   AgeGroup,
   Language,
@@ -18,11 +19,14 @@ import type {
 } from '@/types/gym';
 import { formatRemainingLabel, type Translations } from '@/lib/i18n';
 import {
+  buildWhatsAppReminderMessage,
   buildWhatsAppReminderUrl,
   formatDisplayDate,
   getSportDisplayName,
+  isPlausiblePhone,
   normalizePhoneForCompare,
 } from '@/lib/business-logic';
+import { useGymSettings } from '@/lib/gym-settings';
 import { getInsuranceStatus } from '@/lib/insurance';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -66,10 +70,33 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onOpenDetail,
 }) => {
   const isAr = lang === 'ar';
+  const { settings: gymSettings } = useGymSettings();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<MemberFilterPreset>(initialFilterPreset);
   const [ageFilter, setAgeFilter] = useState<'all' | AgeGroup>('all');
   const [sportFilter, setSportFilter] = useState<string>('all');
+
+  const handleCopyReminder = async (member: MemberWithSummary, sportLabel: string) => {
+    const message = buildWhatsAppReminderMessage(
+      member.fullName,
+      member.computedStatus,
+      member.latestPayment?.endDate ?? null,
+      member.daysRemaining,
+      sportLabel,
+      lang,
+      gymSettings
+    );
+    try {
+      await navigator.clipboard.writeText(message);
+      toast.success(
+        isAr
+          ? 'لا يوجد رقم هاتف — تم نسخ رسالة التذكير'
+          : 'Pas de téléphone — message de rappel copié'
+      );
+    } catch {
+      toast.error(isAr ? 'تعذر نسخ الرسالة' : 'Impossible de copier le message');
+    }
+  };
 
   useEffect(() => {
     setStatusFilter(initialFilterPreset);
@@ -265,6 +292,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                   : colorKey === 'teal' || colorKey === 'amber' || colorKey === 'sky'
                     ? 'border-s-[3px] border-s-[var(--accent-cyan)]'
                     : 'border-s-[3px] border-s-[var(--accent-volt)]';
+              const hasPhone = isPlausiblePhone(member.phone || '');
               const waUrl = buildWhatsAppReminderUrl(
                 member.phone,
                 member.fullName,
@@ -272,7 +300,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                 member.latestPayment?.endDate ?? null,
                 member.daysRemaining,
                 sportLabel,
-                lang
+                lang,
+                gymSettings
               );
               return (
                 <Card
@@ -356,24 +385,37 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1">
-                      {showWA && (
-                        <Button
-                          variant="whatsapp"
-                          size="icon"
-                          asChild
-                          className="h-10 w-10 rounded-xl"
-                          title={t.common.whatsapp}
-                        >
-                          <a
-                            href={waUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={t.common.whatsapp}
+                      {showWA &&
+                        (hasPhone ? (
+                          <Button
+                            variant="whatsapp"
+                            size="icon"
+                            asChild
+                            className="h-10 w-10 rounded-xl"
+                            title={t.common.whatsapp}
+                          >
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={t.common.whatsapp}
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="whatsapp"
+                            size="icon"
+                            onClick={() => void handleCopyReminder(member, sportLabel)}
+                            className="h-10 w-10 rounded-xl"
+                            title={isAr ? 'نسخ رسالة التذكير' : 'Copier le rappel'}
+                            aria-label={isAr ? 'نسخ رسالة التذكير' : 'Copier le rappel'}
                           >
                             <MessageCircle className="h-4 w-4" />
-                          </a>
-                        </Button>
-                      )}
+                          </Button>
+                        ))}
                       <Button
                         variant="ghost"
                         size="icon"
@@ -427,6 +469,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
                       : colorKey === 'teal' || colorKey === 'amber' || colorKey === 'sky'
                         ? 'border-s-[3px] border-s-[var(--accent-cyan)]'
                         : 'border-s-[3px] border-s-[var(--accent-volt)]';
+                  const hasPhone = isPlausiblePhone(member.phone || '');
                   const waUrl = buildWhatsAppReminderUrl(
                     member.phone,
                     member.fullName,
@@ -434,7 +477,8 @@ export const MembersView: React.FC<MembersViewProps> = ({
                     member.latestPayment?.endDate ?? null,
                     member.daysRemaining,
                     sportLabel,
-                    lang
+                    lang,
+                    gymSettings
                   );
                   return (
                     <tr
@@ -529,24 +573,37 @@ export const MembersView: React.FC<MembersViewProps> = ({
                               <span>{isAr ? 'تحصيل دفعة' : 'Encaisser'}</span>
                             </Button>
                           )}
-                          {showWA && (
-                            <Button
-                              variant="whatsapp"
-                              size="icon"
-                              asChild
-                              className="h-10 w-10 rounded-xl"
-                              title={t.common.whatsapp}
-                            >
-                              <a
-                                href={waUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={t.common.whatsapp}
+                          {showWA &&
+                            (hasPhone ? (
+                              <Button
+                                variant="whatsapp"
+                                size="icon"
+                                asChild
+                                className="h-10 w-10 rounded-xl"
+                                title={t.common.whatsapp}
+                              >
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={t.common.whatsapp}
+                                >
+                                  <MessageCircle className="h-4 w-4" />
+                                </a>
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="whatsapp"
+                                size="icon"
+                                onClick={() => void handleCopyReminder(member, sportLabel)}
+                                className="h-10 w-10 rounded-xl"
+                                title={isAr ? 'نسخ رسالة التذكير' : 'Copier le rappel'}
+                                aria-label={isAr ? 'نسخ رسالة التذكير' : 'Copier le rappel'}
                               >
                                 <MessageCircle className="h-4 w-4" />
-                              </a>
-                            </Button>
-                          )}
+                              </Button>
+                            ))}
                           <Button
                             variant="ghost"
                             size="icon"

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
+  MessageCircle,
   Receipt as ReceiptIcon,
   RefreshCw,
   Search,
@@ -19,9 +20,13 @@ import type {
 import type { Translations } from '@/lib/i18n';
 import { formatRemainingLabel } from '@/lib/i18n';
 import {
+  buildWhatsAppReminderMessage,
+  buildWhatsAppReminderUrl,
   getSportDisplayName,
+  isPlausiblePhone,
   normalizePhoneForCompare,
 } from '@/lib/business-logic';
+import { useGymSettings } from '@/lib/gym-settings';
 import { saveCheckInWithGuardToD1 } from '@/lib/d1-api';
 import { formatInsuranceDateSlash, getInsuranceStatus } from '@/lib/insurance';
 import { InsuranceBadge, StatusText } from '@/components/shared/StatusText';
@@ -61,10 +66,33 @@ export const GerantMembersTab: React.FC<GerantMembersTabProps> = ({
   onDataChanged,
 }) => {
   const isAr = lang === 'ar';
+  const { settings: gymSettings } = useGymSettings();
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [checkingId, setCheckingId] = useState<number | null>(null);
   const [flashMap, setFlashMap] = useState<Record<number, 'green' | 'amber' | 'red'>>({});
+
+  const handleCopyReminder = async (member: MemberWithSummary, sportLabel: string) => {
+    const message = buildWhatsAppReminderMessage(
+      member.fullName,
+      member.computedStatus,
+      member.latestPayment?.endDate ?? null,
+      member.daysRemaining,
+      sportLabel,
+      lang,
+      gymSettings
+    );
+    try {
+      await navigator.clipboard.writeText(message);
+      toast.success(
+        isAr
+          ? 'لا يوجد رقم هاتف — تم نسخ رسالة التذكير'
+          : 'Pas de téléphone — message de rappel copié'
+      );
+    } catch {
+      toast.error(isAr ? 'تعذر نسخ الرسالة' : 'Impossible de copier le message');
+    }
+  };
 
   useEffect(() => {
     if (focusSearchToken > 0) {
@@ -430,6 +458,47 @@ export const GerantMembersTab: React.FC<GerantMembersTabProps> = ({
                     </span>
                   </button>
                 </div>
+
+                {/* 1-Tap WhatsApp Renewal Nudge for Expiring / Expired Members */}
+                {(member.computedStatus === 'expiring' ||
+                  member.computedStatus === 'expired') && (() => {
+                  const sportLabel = getSportDisplayName(member.sportPlan, lang);
+                  const hasPhone = isPlausiblePhone(member.phone || '');
+                  const waUrl = buildWhatsAppReminderUrl(
+                    member.phone,
+                    member.fullName,
+                    member.computedStatus,
+                    member.latestPayment?.endDate ?? null,
+                    member.daysRemaining,
+                    sportLabel,
+                    lang,
+                    gymSettings
+                  );
+                  return hasPhone ? (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#25D366]/14 px-3 text-xs font-extrabold text-[#15803D] [.dark_&]:text-[#4ADE80] active:scale-[0.99] transition-transform"
+                    >
+                      <MessageCircle className="h-4 w-4 shrink-0" />
+                      <span>
+                        {isAr ? 'تذكير واتساب بالتجديد' : 'Rappel WhatsApp de renouvellement'}
+                      </span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyReminder(member, sportLabel)}
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#25D366]/40 bg-[#25D366]/14 px-3 text-xs font-extrabold text-[#15803D] [.dark_&]:text-[#4ADE80] active:scale-[0.99] transition-transform cursor-pointer"
+                    >
+                      <MessageCircle className="h-4 w-4 shrink-0" />
+                      <span>
+                        {isAr ? 'نسخ تذكير واتساب للتجديد' : 'Copier le rappel WhatsApp'}
+                      </span>
+                    </button>
+                  );
+                })()}
               </article>
             );
           })}

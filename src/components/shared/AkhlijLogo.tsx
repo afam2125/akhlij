@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { cn } from '@/lib/utils';
 
 export type AkhlijLogoVariant = 'badge' | 'brand' | 'mono';
@@ -10,88 +10,78 @@ interface AkhlijLogoProps {
 }
 
 /**
- * Reusable geometric vector monogram combining a stylized "A"
- * with a clean horizontal barbell/dumbbell crossbar.
- * Scales sharply from 24px headers to 512px PWA icons and monochrome thermal receipts.
+ * Official Akhlij Crest logo component backed by local offline `/akhlij-logo.png`.
+ * Features a subtle navy (#12153B) / gold (#D4AF37) border fallback and an
+ * automatic crisp SVG fallback if the PNG ever fails to decode.
  */
 export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
   size = 36,
   variant = 'badge',
   className,
 }) => {
-  if (variant === 'mono') {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className={cn('shrink-0 text-black', className)}
-      >
-        <rect x="2" y="2" width="60" height="60" rx="14" stroke="currentColor" strokeWidth="3.5" />
-        {/* Stylized A legs */}
-        <path
-          d="M21 48L32 15L43 48"
-          stroke="currentColor"
-          strokeWidth="5.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* Barbell crossbar + compact end plates */}
-        <line x1="14" y1="36" x2="50" y2="36" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" />
-        <rect x="11" y="29" width="5" height="14" rx="2" fill="currentColor" />
-        <rect x="48" y="29" width="5" height="14" rx="2" fill="currentColor" />
-      </svg>
-    );
-  }
+  const [imgFailed, setImgFailed] = useState(false);
 
-  if (variant === 'brand') {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 64 64"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className={cn('shrink-0', className)}
-      >
-        {/* Stylized A legs */}
-        <path
-          d="M20 49L32 14L44 49"
-          stroke="currentColor"
-          strokeWidth="5.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* Emerald barbell crossbar + end plates */}
-        <line x1="12" y1="36" x2="52" y2="36" stroke="#10B981" strokeWidth="4.5" strokeLinecap="round" />
-        <rect x="8" y="28.5" width="5.5" height="15" rx="2.2" fill="#10B981" />
-        <rect x="50.5" y="28.5" width="5.5" height="15" rx="2.2" fill="#10B981" />
-      </svg>
-    );
-  }
+  const isMono = variant === 'mono';
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className={cn('shrink-0', className)}
+    <span
+      style={{ width: size, height: size }}
+      className={cn(
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+        isMono
+          ? 'bg-white border border-black/15'
+          : 'bg-[#12153B] border border-[#D4AF37]/60 shadow-sm',
+        className
+      )}
     >
-      <rect width="64" height="64" rx="16" fill="#0F172A" />
-      <rect x="1.5" y="1.5" width="61" height="61" rx="14.5" stroke="#10B981" strokeOpacity="0.45" strokeWidth="2" />
-      {/* Subtle geometric diagonal base */}
-      <path d="M18 49L32 14L46 49" stroke="#F8FAFC" strokeWidth="5.2" strokeLinecap="round" strokeLinejoin="round" />
-      {/* Athletic Emerald barbell crossbar + plates */}
-      <line x1="13" y1="36.5" x2="51" y2="36.5" stroke="#10B981" strokeWidth="4.4" strokeLinecap="round" />
-      <rect x="9.5" y="29" width="5" height="15" rx="2" fill="#10B981" />
-      <rect x="49.5" y="29" width="5" height="15" rx="2" fill="#10B981" />
-    </svg>
+      {!imgFailed ? (
+        <img
+          src="/akhlij-logo.png"
+          alt="Salle de sport Akhlij"
+          width={size}
+          height={size}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+          className={cn(
+            'w-full h-full object-contain rounded-xl',
+            isMono && 'thermal-crest-logo'
+          )}
+        />
+      ) : (
+        <svg
+          width="70%"
+          height="70%"
+          viewBox="0 0 64 64"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className={isMono ? 'text-black' : 'text-[#D4AF37]'}
+        >
+          <path
+            d="M32 6L54 16V34C54 46.5 44.5 55.5 32 59C19.5 55.5 10 46.5 10 34V16L32 6Z"
+            stroke="currentColor"
+            strokeWidth="3.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M22 44L32 18L42 44"
+            stroke="currentColor"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line
+            x1="15"
+            y1="34"
+            x2="49"
+            y2="34"
+            stroke="currentColor"
+            strokeWidth="4"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+    </span>
   );
 };

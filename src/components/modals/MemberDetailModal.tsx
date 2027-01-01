@@ -19,12 +19,15 @@ import type {
 } from '@/types/gym';
 import { formatRemainingLabel, type Translations } from '@/lib/i18n';
 import {
+  buildWhatsAppReminderMessage,
   buildWhatsAppReminderUrl,
   formatDateTime,
   formatDisplayDate,
   formatMAD,
   getSportDisplayName,
+  isPlausiblePhone,
 } from '@/lib/business-logic';
+import { useGymSettings } from '@/lib/gym-settings';
 import { deleteMemberFromD1 } from '@/lib/d1-api';
 import { getInsuranceStatus } from '@/lib/insurance';
 import { Button } from '@/components/ui/button';
@@ -87,6 +90,7 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
 }) => {
   const isAr = lang === 'ar';
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const { settings: gymSettings } = useGymSettings();
 
   if (!member) return null;
 
@@ -108,6 +112,16 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     member.computedStatus === 'expiring' || member.computedStatus === 'expired';
   const sportLabel = getSportDisplayName(member.sportPlan, lang);
 
+  const hasPhone = isPlausiblePhone(member.phone || '');
+  const waMessage = buildWhatsAppReminderMessage(
+    member.fullName,
+    member.computedStatus,
+    member.latestPayment?.endDate ?? null,
+    member.daysRemaining,
+    sportLabel,
+    lang,
+    gymSettings
+  );
   const waUrl = buildWhatsAppReminderUrl(
     member.phone,
     member.fullName,
@@ -115,8 +129,22 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
     member.latestPayment?.endDate ?? null,
     member.daysRemaining,
     sportLabel,
-    lang
+    lang,
+    gymSettings
   );
+
+  const handleCopyReminder = async () => {
+    try {
+      await navigator.clipboard.writeText(waMessage);
+      toast.success(
+        isAr
+          ? 'لا يوجد رقم هاتف — تم نسخ رسالة التذكير'
+          : 'Pas de téléphone — message de rappel copié'
+      );
+    } catch {
+      toast.error(isAr ? 'تعذر نسخ الرسالة' : 'Impossible de copier le message');
+    }
+  };
 
   const handleDelete = async () => {
     try {
@@ -227,14 +255,25 @@ export const MemberDetailModal: React.FC<MemberDetailModalProps> = ({
               <QrCode className="h-3.5 w-3.5" />
               <span>{t.common.qrCard}</span>
             </Button>
-            {showWhatsApp && (
-              <Button variant="whatsapp" size="sm" asChild>
-                <a href={waUrl} target="_blank" rel="noopener noreferrer">
+            {showWhatsApp &&
+              (hasPhone ? (
+                <Button variant="whatsapp" size="sm" asChild>
+                  <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>{t.common.whatsapp}</span>
+                  </a>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="whatsapp"
+                  size="sm"
+                  onClick={() => void handleCopyReminder()}
+                >
                   <MessageCircle className="h-3.5 w-3.5" />
-                  <span>{t.common.whatsapp}</span>
-                </a>
-              </Button>
-            )}
+                  <span>{isAr ? 'نسخ تذكير واتساب' : 'Copier rappel WA'}</span>
+                </Button>
+              ))}
             {!readOnly && (
               <Button variant="outline" size="sm" onClick={() => onEdit(member)}>
                 <Pencil className="h-3.5 w-3.5" />

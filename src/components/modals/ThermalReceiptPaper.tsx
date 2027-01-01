@@ -1,8 +1,14 @@
 import React from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import type { ReceiptData } from '@/lib/receipt-text';
 import { isolateLTR } from '@/lib/receipt-text';
+import { formatMoroccanPhoneForWhatsApp } from '@/lib/business-logic';
 import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
 import { cn } from '@/lib/utils';
+
+const DEFAULT_GYM_WA_DIGITS = '212658426695';
+const GYM_INSTAGRAM_URL = 'https://instagram.com/Akhlij_ourika_Gym';
+const GYM_INSTAGRAM_HANDLE = '@Akhlij_ourika_Gym';
 
 export type ReceiptPaperSize = '80mm' | '58mm' | 'a4';
 
@@ -42,6 +48,10 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
   const cleanRef = stripIsolates(data.refCode).replace(/^#+/, '').trim();
   const isolatedRef = isolateLTR(cleanRef);
   const cleanInsurance = stripIsolates(data.insuranceText);
+  const waDigits =
+    formatMoroccanPhoneForWhatsApp(data.gymPhone || '') || DEFAULT_GYM_WA_DIGITS;
+  const waQrUrl = `https://wa.me/${waDigits}`;
+  const qrSize = is58 ? 50 : isA4 ? 76 : 60;
 
   return (
     <article
@@ -88,11 +98,11 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
           is58 ? 'pb-2 mb-2 space-y-0.5' : isA4 ? 'pb-4 mb-4 space-y-1.5' : 'pb-2.5 mb-2.5 space-y-1'
         )}
       >
-        <div className="flex flex-col items-center justify-center gap-1">
+        <div className="flex flex-col items-center justify-center gap-1.5">
           <AkhlijLogo
             variant="mono"
-            size={is58 ? 22 : isA4 ? 38 : 28}
-            className="text-black"
+            size={is58 ? 48 : isA4 ? 72 : 64}
+            className="thermal-crest-wrap text-black border-black/30 rounded-lg"
           />
           <h2
             dir="ltr"
@@ -339,6 +349,72 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
           <br />
           Pour toute question, passez à l’accueil
         </p>
+
+        {/* Dual B&W QR Footer: WhatsApp + Instagram */}
+        <div
+          dir="ltr"
+          className={cn(
+            'flex items-start justify-center border-t border-dashed border-black/60',
+            is58 ? 'mt-2 pt-2 gap-2.5' : isA4 ? 'mt-4 pt-4 gap-10' : 'mt-2.5 pt-2.5 gap-5'
+          )}
+        >
+          <div className="flex flex-col items-center gap-1">
+            <div className="border border-black bg-white p-1">
+              <QRCodeSVG
+                value={waQrUrl}
+                size={qrSize}
+                level="M"
+                fgColor="#000000"
+                bgColor="#ffffff"
+              />
+            </div>
+            <span
+              className={cn(
+                'font-black text-black leading-none',
+                is58 ? 'text-[7px]' : isA4 ? 'text-[10px]' : 'text-[8px]'
+              )}
+            >
+              WhatsApp
+            </span>
+            <span
+              className={cn(
+                'font-semibold tabular-nums text-black leading-none thermal-isolate',
+                is58 ? 'text-[6px]' : isA4 ? 'text-[9px]' : 'text-[7px]'
+              )}
+            >
+              {data.gymPhone || '+212 658 426 695'}
+            </span>
+          </div>
+
+          <div className="flex flex-col items-center gap-1">
+            <div className="border border-black bg-white p-1">
+              <QRCodeSVG
+                value={GYM_INSTAGRAM_URL}
+                size={qrSize}
+                level="M"
+                fgColor="#000000"
+                bgColor="#ffffff"
+              />
+            </div>
+            <span
+              className={cn(
+                'font-black text-black leading-none',
+                is58 ? 'text-[7px]' : isA4 ? 'text-[10px]' : 'text-[8px]'
+              )}
+            >
+              Instagram
+            </span>
+            <span
+              className={cn(
+                'font-semibold text-black leading-none thermal-isolate',
+                is58 ? 'text-[6px]' : isA4 ? 'text-[9px]' : 'text-[7px]'
+              )}
+            >
+              {GYM_INSTAGRAM_HANDLE}
+            </span>
+          </div>
+        </div>
+
         <p
           dir="ltr"
           className={cn(

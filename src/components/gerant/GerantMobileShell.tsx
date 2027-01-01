@@ -168,6 +168,8 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
               <Menu className="h-5 w-5" />
             </button>
 
+            <AkhlijLogo size={32} variant="badge" />
+
             <div className="min-w-0 leading-tight">
               <p className="truncate text-[14px] font-black text-[var(--text-primary)]">
                 {isAr ? 'المسيّر' : 'Gérant'}

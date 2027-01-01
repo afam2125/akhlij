@@ -4,7 +4,6 @@ import { Toaster, toast } from 'sonner';
 import {
   AlertTriangle,
   BarChart3,
-  Dumbbell,
   Eye,
   KeyRound,
   LayoutDashboard,
@@ -96,6 +95,7 @@ import { OwnerAppShell } from '@/components/owner/OwnerAppShell';
 import { LoginHub } from '@/components/auth/LoginHub';
 import { GymSettingsModal } from '@/components/modals/GymSettingsModal';
 import { GerantMobileShell } from '@/components/gerant/GerantMobileShell';
+import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
 import { useAccentTheme } from '@/hooks/useAccentTheme';
 import { cn } from '@/lib/utils';
 
@@ -630,9 +630,7 @@ export default function App() {
         {/* Brand Lockup */}
         <div className="flex items-center justify-between gap-2 px-4 h-[70px] border-b border-[var(--border-line)] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_20px_var(--accent-primary-glow)]">
-              <Dumbbell className="h-5 w-5" />
-            </div>
+            <AkhlijLogo size={40} variant="badge" />
             {!sidebarCollapsed && (
               <div className="min-w-0 leading-tight">
                 <p className="text-[15px] font-extrabold text-[var(--text-primary)] truncate">

@@ -137,8 +137,8 @@ export const LoginHub: React.FC<LoginHubProps> = ({
         >
           {/* Logo & Brand Wordmark */}
           <div className="flex flex-col items-center text-center space-y-3">
-            <div className="rounded-2xl p-1 shadow-[0_0_32px_rgba(16,185,129,0.28)]">
-              <AkhlijLogo size={68} variant="badge" />
+            <div className="rounded-2xl p-0.5 shadow-[0_0_32px_rgba(212,175,55,0.28)]">
+              <AkhlijLogo size={76} variant="badge" />
             </div>
 
             <div className="space-y-1">
