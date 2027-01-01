@@ -59,7 +59,7 @@ export const BrandedSplash: React.FC = () => {
           aria-hidden="true"
           className="absolute -inset-6 rounded-full bg-[#D4AF37]/16 blur-2xl pointer-events-none"
         />
-        <div className="relative h-32 w-32 sm:h-36 sm:w-36 rounded-3xl border-2 border-[#D4AF37]/70 bg-[#12153B] p-1.5 shadow-[0_0_48px_rgba(212,175,55,0.28)] overflow-hidden">
+        <div className="relative h-32 w-32 sm:h-36 sm:w-36 rounded-3xl border border-[#D4AF37]/55 bg-white/95 p-2 shadow-[0_0_48px_rgba(212,175,55,0.28)] overflow-hidden">
           <img
             src={LOGO_SRC}
             alt={GYM_NAMES.fr}

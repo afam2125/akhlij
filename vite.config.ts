@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['akhlij-logo.png', 'icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['akhlij-logo.png', 'manifest.json', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'Salle de sport Akhlij',
@@ -26,6 +26,12 @@ export default defineConfig(() => {
           icons: [
             {
               src: '/akhlij-logo.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/akhlij-logo.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
@@ -36,15 +42,10 @@ export default defineConfig(() => {
               type: 'image/png',
               purpose: 'maskable',
             },
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
           ],
         },
         workbox: {
+          cacheId: 'akhlij-gym-v3',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

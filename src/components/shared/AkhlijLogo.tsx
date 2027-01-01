@@ -11,8 +11,9 @@ interface AkhlijLogoProps {
 }
 
 /**
- * Official Akhlij Crest logo component rendering the single-gym crest image (LOGO_SRC)
- * across Login, sidebar, mobile headers, member cards, and thermal/A4 receipts.
+ * Official Akhlij Crest logo component rendering LOGO_SRC inside a clean
+ * rounded light container (bg-white/95, gold hairline border) on dark surfaces
+ * so a white-background crest integrates cleanly without harsh cutout edges.
  */
 export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
   size = 36,
@@ -20,15 +21,16 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
   className,
 }) => {
   const isMono = variant === 'mono';
+  const paddingClass = size >= 56 ? 'p-1.5' : size >= 38 ? 'p-1' : 'p-0.5';
 
   return (
     <span
       style={{ width: size, height: size }}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl',
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden',
         isMono
-          ? 'bg-white border border-black/25'
-          : 'bg-[#12153B] border border-[#D4AF37]/65 shadow-sm',
+          ? 'bg-white border border-black/25 rounded-lg p-0.5'
+          : cn('bg-white/95 rounded-2xl border border-[#D4AF37]/50 shadow-sm', paddingClass),
         className
       )}
     >
@@ -42,7 +44,7 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
         referrerPolicy="no-referrer"
         className={cn(
           'w-full h-full object-contain rounded-xl',
-          isMono && 'thermal-crest-logo'
+          isMono && 'thermal-crest-logo rounded-md'
         )}
       />
     </span>

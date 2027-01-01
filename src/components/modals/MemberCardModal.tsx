@@ -203,17 +203,19 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Header Crest Icon
+      // Header Crest Icon inside clean white rounded frame
       if (crestImg) {
         ctx.save();
-        drawRoundedRect(ctx, 56, 44, 92, 92, 18);
-        ctx.clip();
-        ctx.drawImage(crestImg, 56, 44, 92, 92);
-        ctx.restore();
-        drawRoundedRect(ctx, 56, 44, 92, 92, 18);
-        ctx.strokeStyle = '#D4AF37';
+        drawRoundedRect(ctx, 56, 44, 92, 92, 20);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
         ctx.lineWidth = 3;
         ctx.stroke();
+        drawRoundedRect(ctx, 64, 52, 76, 76, 14);
+        ctx.clip();
+        ctx.drawImage(crestImg, 64, 52, 76, 76);
+        ctx.restore();
       }
 
       // Brand Wordmark (public brand only — never owner personal name)
@@ -378,13 +380,13 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
             {/* Card Header Band */}
             <div className="relative z-10 flex items-center justify-between gap-2 border-b border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3.5 py-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-[#D4AF37]/80 bg-[#12153B]">
+                <span className="h-8 w-8 shrink-0 overflow-hidden rounded-xl border border-[#D4AF37]/50 bg-white/95 p-0.5 shadow-sm">
                   <img
                     src={LOGO_SRC}
                     alt={GYM_NAMES.fr}
                     loading="eager"
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-contain"
+                    className="h-full w-full rounded-lg object-contain"
                   />
                 </span>
                 <div className="leading-tight min-w-0">
