@@ -12,32 +12,38 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['akhlij-crest-v2.png', 'manifest.json', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['akhlij-crest-v2.png', 'manifest.json', 'favicon-v2.png', 'icons/akhlij-192-v2.png', 'icons/akhlij-512-v2.png'],
         manifest: {
           id: '/',
           name: 'Salle de sport Akhlij',
           short_name: 'Akhlij Gym',
           description: 'Offline-first gym membership, QR check-in, and payment management app for Douar Akhlij, Ourika 42450.',
           theme_color: '#12153B',
-          background_color: '#0B0E14',
+          background_color: '#F7F6F2',
           display: 'standalone',
           start_url: '/',
           scope: '/',
           icons: [
             {
-              src: '/akhlij-crest-v2.png',
+              src: '/icons/akhlij-192-v2.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/akhlij-crest-v2.png',
+              src: '/icons/akhlij-192-v2.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: '/icons/akhlij-512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/akhlij-crest-v2.png',
+              src: '/icons/akhlij-512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -45,7 +51,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'akhlij-gym-v8',
+          cacheId: 'akhlij-gym-v9',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
