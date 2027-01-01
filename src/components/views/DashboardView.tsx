@@ -313,26 +313,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-[var(--shadow-panel)]"
+        className="relative overflow-hidden rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-5 sm:p-6 shadow-[var(--shadow-panel)]"
       >
-        {/* Subtle Electric Volt corner glow */}
-        <div
-          className="pointer-events-none absolute -top-20 -end-16 h-60 w-60 rounded-full"
-          style={{
-            background:
-              'radial-gradient(circle, rgba(163,230,53,0.16) 0%, rgba(163,230,53,0) 70%)',
-          }}
-          aria-hidden="true"
-        />
-        <div
-          className="pointer-events-none absolute -bottom-16 start-10 h-44 w-44 rounded-full"
-          style={{
-            background:
-              'radial-gradient(circle, rgba(34,211,238,0.1) 0%, rgba(34,211,238,0) 70%)',
-          }}
-          aria-hidden="true"
-        />
-
         <div className="relative flex flex-col gap-5">
           {/* Top Metrics Row inside Hero Banner */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">

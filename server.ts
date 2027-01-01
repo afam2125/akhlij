@@ -43,9 +43,21 @@ interface TransactionRow {
   occurred_at: string;
   is_demo: number;
   demo_batch: string | null;
+  staff_id?: string | number | null;
   voided_at: string | null;
   voided_by_role: AccessRole | null;
   void_reason: string | null;
+  updated_at: string;
+}
+
+interface StaffRow {
+  id: number;
+  gym_id: string;
+  name: string;
+  role: string;
+  monthly_salary: number;
+  is_active: 0 | 1;
+  created_at: string;
   updated_at: string;
 }
 
@@ -75,6 +87,7 @@ interface StoreShape {
       demoBatch?: string | null;
     }
   >;
+  staff: StaffRow[];
   paymentMeta: Record<string, Record<string, unknown>>;
   settings: Record<string, unknown>;
   auditLogs: AuditLogRow[];
@@ -87,6 +100,7 @@ function createEmptyStore(): StoreShape {
     sportsPlans: [],
     members: [],
     checkins: [],
+    staff: [],
     paymentMeta: {},
     settings: {},
     auditLogs: [],
@@ -190,6 +204,7 @@ function readStore(): StoreShape {
       sportsPlans: Array.isArray(parsed.sportsPlans) ? parsed.sportsPlans : [],
       members: Array.isArray(parsed.members) ? parsed.members : [],
       checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
+      staff: Array.isArray(parsed.staff) ? parsed.staff : [],
       paymentMeta:
         parsed.paymentMeta && typeof parsed.paymentMeta === 'object' ? parsed.paymentMeta : {},
       settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
@@ -423,12 +438,38 @@ interface AuditEventItem {
   summary: Record<string, unknown>;
 }
 
+function computeAvailableCaisseBalance(store: StoreShape): number {
+  const rawFloat = Number(store.settings.openingFloatMAD);
+  const openingFloat = Number.isFinite(rawFloat) && rawFloat >= 0 ? rawFloat : 0;
+  let cashIn = 0;
+  let cashOut = 0;
+  for (const tx of store.transactions) {
+    if (tx.gym_id !== DEFAULT_GYM_ID || tx.voided_at || tx.is_demo === 1) continue;
+    const amt = asFiniteNum(tx.amount, 0);
+    if (tx.type === 'expense') {
+      cashOut += amt;
+    } else if (String(tx.payment_method || 'cash').toLowerCase() === 'cash') {
+      cashIn += amt;
+    }
+  }
+  return roundMAD(openingFloat + cashIn - cashOut);
+}
+
+function normalizeStaffId(raw: unknown): string | number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  const s = asStr(raw).trim();
+  if (!s) return null;
+  return /^\d+$/.test(s) ? Number(s) : s.slice(0, 80);
+}
+
 function upsertTransaction(
   store: StoreShape,
   t: Record<string, unknown>
 ): {
   status: number;
   error?: string;
+  availableBalance?: number;
   record?: TransactionRow;
   existed?: boolean;
   auditEvents?: AuditEventItem[];
@@ -450,6 +491,24 @@ function upsertTransaction(
   const demoBatch = isDemo
     ? asStr(t.demo_batch ?? t.demoBatch, 'manual').trim().slice(0, 80) || 'manual'
     : null;
+
+  if (type === 'expense' && isDemo === 0) {
+    const baseAvailable = computeAvailableCaisseBalance(store);
+    const prevAmount =
+      existing && existing.type === 'expense' && existing.is_demo === 0 && !existing.voided_at
+        ? asFiniteNum(existing.amount, 0)
+        : 0;
+    const effectiveAvailable = roundMAD(baseAvailable + prevAmount);
+    if (amount > effectiveAvailable + 0.001) {
+      const safeAvail = Math.max(0, effectiveAvailable);
+      return {
+        status: 400,
+        availableBalance: safeAvail,
+        error: `Solde de caisse insuffisant (disponible : ${safeAvail} MAD)`,
+      };
+    }
+  }
+
   const paymentMethod = asStr(t.payment_method, 'cash').slice(0, 40);
   const category = asStr(t.category, '').slice(0, 120);
   const label = asStr(t.label, '').slice(0, 300);
@@ -548,6 +607,8 @@ function upsertTransaction(
     metaToStore = meta;
   }
 
+  const staffId = type === 'expense' ? normalizeStaffId(t.staff_id ?? t.staffId) : null;
+
   const saved: TransactionRow = {
     id,
     gym_id: DEFAULT_GYM_ID,
@@ -560,6 +621,7 @@ function upsertTransaction(
     occurred_at: asStr(t.occurred_at).trim() || new Date().toISOString().slice(0, 19),
     is_demo: isDemo,
     demo_batch: demoBatch,
+    staff_id: staffId,
     voided_at: null,
     voided_by_role: null,
     void_reason: null,
@@ -839,6 +901,247 @@ async function startServer(): Promise<void> {
     res.status(405).json({ ok: false, error: 'Audit log is append-only' });
   });
 
+  // /api/staff — mirrors Cloudflare Pages functions/api/staff.ts
+  const normalizeMonthParam = (raw: unknown): string => {
+    const trimmed = asStr(raw).trim();
+    if (/^\d{4}-\d{2}$/.test(trimmed)) return trimmed;
+    return new Date().toISOString().slice(0, 7);
+  };
+
+  const formatStaffResponse = (row: StaffRow, paidByStaffId: Map<string, number>) => {
+    const monthlySalary = roundMAD(Math.max(0, asFiniteNum(row.monthly_salary, 0)));
+    const paidThisMonth = roundMAD(Math.max(0, paidByStaffId.get(String(row.id)) ?? 0));
+    const remainingToPay = roundMAD(Math.max(0, monthlySalary - paidThisMonth));
+    return {
+      id: row.id,
+      name: asStr(row.name).trim(),
+      role: asStr(row.role).trim(),
+      monthlySalary,
+      isActive: row.is_active === 1,
+      paidThisMonth,
+      remainingToPay,
+    };
+  };
+
+  app.get('/api/staff', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+
+    const store = readStore();
+    const month = normalizeMonthParam(req.query.month);
+    const includeInactive = req.query.include_inactive === '1';
+
+    const paidByStaffId = new Map<string, number>();
+    for (const tx of store.transactions) {
+      if (
+        tx.gym_id !== DEFAULT_GYM_ID ||
+        tx.voided_at ||
+        tx.type !== 'expense' ||
+        tx.staff_id === null ||
+        tx.staff_id === undefined
+      ) {
+        continue;
+      }
+      if (!String(tx.occurred_at || '').startsWith(month)) continue;
+      const key = String(tx.staff_id).trim();
+      if (!key) continue;
+      paidByStaffId.set(key, (paidByStaffId.get(key) ?? 0) + asFiniteNum(tx.amount, 0));
+    }
+
+    const staff = store.staff
+      .filter((s) => s.gym_id === DEFAULT_GYM_ID && (includeInactive || s.is_active === 1))
+      .slice()
+      .sort((a, b) => {
+        if (includeInactive && a.is_active !== b.is_active) return b.is_active - a.is_active;
+        return a.name.localeCompare(b.name) || a.id - b.id;
+      })
+      .map((s) => formatStaffResponse(s, paidByStaffId));
+
+    res.json({ ok: true, month, staff });
+  });
+
+  app.post('/api/staff', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+    if (role !== 'owner') {
+      res.status(403).json({ ok: false, error: 'Only OWNER_KEY can create staff members' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+      return;
+    }
+
+    const name = asStr(body.name).trim().slice(0, 120);
+    const staffRole = asStr(body.role).trim().slice(0, 80);
+    const monthlySalary = roundMAD(asFiniteNum(body.monthly_salary ?? body.monthlySalary, NaN));
+
+    if (!name) {
+      res.status(400).json({ ok: false, error: 'Staff name is required' });
+      return;
+    }
+    if (!Number.isFinite(monthlySalary) || monthlySalary < 0) {
+      res.status(400).json({ ok: false, error: 'Invalid monthly salary' });
+      return;
+    }
+
+    const store = readStore();
+    const nextId =
+      store.staff.length > 0 ? Math.max(...store.staff.map((s) => Number(s.id) || 0)) + 1 : 1;
+    const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    const created: StaffRow = {
+      id: nextId,
+      gym_id: DEFAULT_GYM_ID,
+      name,
+      role: staffRole,
+      monthly_salary: monthlySalary,
+      is_active: 1,
+      created_at: now,
+      updated_at: now,
+    };
+    store.staff.push(created);
+    appendAudit(store, req, {
+      actorRole: role,
+      action: 'create',
+      entityType: 'staff',
+      entityId: String(nextId),
+      isDemo: false,
+      summary: { name, role: staffRole, monthlySalary },
+    });
+    writeStore(store);
+
+    res.status(201).json({ ok: true, staff: formatStaffResponse(created, new Map()) });
+  });
+
+  const handleUpdateStaffExpress = (req: Request, res: Response): void => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+    if (role !== 'owner') {
+      res.status(403).json({ ok: false, error: 'Only OWNER_KEY can edit staff base salaries' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+      return;
+    }
+
+    const rawId = body.id;
+    if (rawId === undefined || rawId === null || String(rawId).trim() === '') {
+      res.status(400).json({ ok: false, error: 'Missing staff id' });
+      return;
+    }
+    const targetId = String(rawId).trim();
+
+    const store = readStore();
+    const existing = store.staff.find(
+      (s) => s.gym_id === DEFAULT_GYM_ID && String(s.id) === targetId
+    );
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'Staff member not found' });
+      return;
+    }
+
+    const prevName = existing.name;
+    const prevRole = existing.role;
+    const prevSalary = existing.monthly_salary;
+    let changed = false;
+    let nextIsActive: 0 | 1 | undefined;
+
+    if (body.name !== undefined) {
+      const name = asStr(body.name).trim().slice(0, 120);
+      if (!name) {
+        res.status(400).json({ ok: false, error: 'Staff name cannot be empty' });
+        return;
+      }
+      existing.name = name;
+      changed = true;
+    }
+    if (body.role !== undefined) {
+      existing.role = asStr(body.role).trim().slice(0, 80);
+      changed = true;
+    }
+    if (body.monthly_salary !== undefined || body.monthlySalary !== undefined) {
+      const salary = roundMAD(asFiniteNum(body.monthly_salary ?? body.monthlySalary, NaN));
+      if (!Number.isFinite(salary) || salary < 0) {
+        res.status(400).json({ ok: false, error: 'Invalid monthly salary' });
+        return;
+      }
+      existing.monthly_salary = salary;
+      changed = true;
+    }
+    if (body.is_active !== undefined || body.isActive !== undefined) {
+      const rawActive = body.is_active ?? body.isActive;
+      nextIsActive = rawActive === false || rawActive === 0 || rawActive === '0' ? 0 : 1;
+      existing.is_active = nextIsActive;
+      changed = true;
+    }
+
+    if (!changed) {
+      res.status(400).json({ ok: false, error: 'No fields provided to update' });
+      return;
+    }
+
+    existing.updated_at = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    appendAudit(store, req, {
+      actorRole: role,
+      action: nextIsActive === 0 ? 'void' : 'update',
+      entityType: 'staff',
+      entityId: targetId,
+      isDemo: false,
+      summary: {
+        name: existing.name,
+        previousName: prevName,
+        role: existing.role,
+        previousRole: prevRole,
+        monthlySalary: existing.monthly_salary,
+        previousMonthlySalary: prevSalary,
+        isActive: existing.is_active === 1,
+      },
+    });
+    writeStore(store);
+
+    res.json({ ok: true, staff: formatStaffResponse(existing, new Map()) });
+  };
+
+  app.put('/api/staff', handleUpdateStaffExpress);
+  app.patch('/api/staff', handleUpdateStaffExpress);
+
+  app.delete('/api/staff', (req: Request, res: Response) => {
+    const role = resolveAccessRole(req);
+    res.setHeader('Cache-Control', 'no-store');
+    if (!role) {
+      res.status(401).json({ ok: false, error: 'Invalid or missing access key' });
+      return;
+    }
+    if (role !== 'owner') {
+      res
+        .status(403)
+        .json({ ok: false, error: 'Only OWNER_KEY can remove or deactivate staff members' });
+      return;
+    }
+    res.status(403).json({
+      ok: false,
+      error:
+        'Hard delete is disabled for staff. Use PATCH with is_active = 0 to preserve payroll history.',
+    });
+  });
+
   app.post('/api/demo-purge', (req: Request, res: Response) => {
     const role = resolveAccessRole(req);
     res.setHeader('Cache-Control', 'no-store');
@@ -1044,7 +1347,13 @@ async function startServer(): Promise<void> {
         const target = (body.record ?? body.transaction) as Record<string, unknown>;
         const result = upsertTransaction(store, target);
         if (result.status !== 200 || !result.record) {
-          res.status(result.status).json({ ok: false, error: result.error });
+          res.status(result.status).json({
+            ok: false,
+            error: result.error,
+            ...(result.availableBalance !== undefined
+              ? { availableBalance: result.availableBalance }
+              : {}),
+          });
           return;
         }
         for (const evt of result.auditEvents ?? []) {
@@ -1186,7 +1495,13 @@ async function startServer(): Promise<void> {
         if (t && typeof t === 'object') {
           const result = upsertTransaction(store, t);
           if (result.status !== 200 || !result.record) {
-            res.status(result.status).json({ ok: false, error: result.error });
+            res.status(result.status).json({
+              ok: false,
+              error: result.error,
+              ...(result.availableBalance !== undefined
+                ? { availableBalance: result.availableBalance }
+                : {}),
+            });
             return;
           }
           savedTransactions.push(result.record);

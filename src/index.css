@@ -1,18 +1,30 @@
 @import "tailwindcss";
 
-/* Semantic Dark Athletic Command variables (default: Dark) */
+/* Shared homogeneous design tokens for desktop & mobile (Owner + Gérant) */
 :root,
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #0f172a;
-  --bg-surface: #1e293b;
-  --bg-surface-2: #172033;
-  --bg-surface-hover: #27354a;
-  --bg-header: rgba(15, 23, 42, 0.9);
-  --bg-input: #0f172a;
-  --bg-overlay: rgba(2, 6, 23, 0.74);
-  --border-line: #2a374c;
-  --border-strong: #334155;
+  --brand-navy: #12153b;
+  --brand-gold: #d4af37;
+  --brand-gold-soft: rgba(212, 175, 55, 0.14);
+  --brand-gold-border: rgba(212, 175, 55, 0.42);
+  --radius-card: 1rem;
+  --nav-active-bg: #12153b;
+  --nav-active-ink: #f5dc7f;
+  --nav-active-border: rgba(212, 175, 55, 0.52);
+  --btn-primary-bg: #d4af37;
+  --btn-primary-hover: #e1be4d;
+  --btn-primary-ink: #12153b;
+  --btn-primary-border: #d4af37;
+  --bg-canvas: #0d1024;
+  --bg-surface: #151936;
+  --bg-surface-2: #1c2144;
+  --bg-surface-hover: #222852;
+  --bg-header: rgba(13, 16, 36, 0.94);
+  --bg-input: #0e1229;
+  --bg-overlay: rgba(5, 7, 18, 0.72);
+  --border-line: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(212, 175, 55, 0.24);
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
@@ -20,9 +32,9 @@ html.dark {
   --accent-primary: #10b981;
   --accent-primary-hover: #059669;
   --accent-primary-ink: #052e16;
-  --accent-primary-soft: rgba(16, 185, 129, 0.16);
-  --accent-primary-border: rgba(16, 185, 129, 0.42);
-  --accent-primary-glow: rgba(16, 185, 129, 0.26);
+  --accent-primary-soft: rgba(16, 185, 129, 0.14);
+  --accent-primary-border: rgba(16, 185, 129, 0.36);
+  --accent-primary-glow: rgba(212, 175, 55, 0.12);
   /* Legacy accent tokens follow active role-scoped theme */
   --accent-volt: var(--accent-primary);
   --accent-volt-hover: var(--accent-primary-hover);
@@ -31,39 +43,53 @@ html.dark {
   --accent-volt-border: var(--accent-primary-border);
   /* Fixed semantic financial status colors (never change with theme) */
   --accent-cyan: #22d3ee;
-  --accent-cyan-soft: rgba(34, 211, 238, 0.13);
-  --accent-cyan-border: rgba(34, 211, 238, 0.34);
+  --accent-cyan-soft: rgba(34, 211, 238, 0.12);
+  --accent-cyan-border: rgba(34, 211, 238, 0.32);
   --accent-amber: #f59e0b;
-  --accent-amber-soft: rgba(245, 158, 11, 0.15);
-  --accent-amber-border: rgba(245, 158, 11, 0.38);
+  --accent-amber-soft: rgba(245, 158, 11, 0.14);
+  --accent-amber-border: rgba(245, 158, 11, 0.36);
   --accent-rose: #ef4444;
-  --accent-rose-soft: rgba(239, 68, 68, 0.15);
-  --accent-rose-border: rgba(239, 68, 68, 0.38);
+  --accent-rose-soft: rgba(239, 68, 68, 0.14);
+  --accent-rose-border: rgba(239, 68, 68, 0.36);
   --accent-emerald: #10b981;
-  --accent-emerald-soft: rgba(16, 185, 129, 0.15);
-  --accent-emerald-border: rgba(16, 185, 129, 0.38);
-  --shadow-panel: 0 2px 12px rgba(0, 0, 0, 0.35);
-  --grid-accent: rgba(148, 163, 184, 0.036);
-  --grid-line: rgba(255, 255, 255, 0.025);
-  --chart-grid: #1f2937;
+  --accent-emerald-soft: rgba(16, 185, 129, 0.14);
+  --accent-emerald-border: rgba(16, 185, 129, 0.36);
+  --shadow-panel: 0 1px 2px rgba(4, 6, 18, 0.24);
+  --shadow-card: var(--shadow-panel);
+  --shadow-popover: 0 16px 36px rgba(4, 6, 18, 0.44);
+  --grid-accent: transparent;
+  --grid-line: transparent;
+  --chart-grid: #252b54;
   --chart-tick: #94a3b8;
-  --tooltip-bg: #111827;
-  --tooltip-border: #334155;
+  --tooltip-bg: #12153b;
+  --tooltip-border: rgba(212, 175, 55, 0.4);
   --tooltip-text: #f8fafc;
 }
 
 html.light {
   color-scheme: light;
-  --bg-canvas: #f1f5f9;
+  --brand-navy: #12153b;
+  --brand-gold: #d4af37;
+  --brand-gold-soft: rgba(212, 175, 55, 0.12);
+  --brand-gold-border: rgba(212, 175, 55, 0.42);
+  --radius-card: 1rem;
+  --nav-active-bg: #12153b;
+  --nav-active-ink: #f5dc7f;
+  --nav-active-border: rgba(212, 175, 55, 0.5);
+  --btn-primary-bg: #12153b;
+  --btn-primary-hover: #1a1f52;
+  --btn-primary-ink: #f5dc7f;
+  --btn-primary-border: rgba(212, 175, 55, 0.55);
+  --bg-canvas: #f7f6f2;
   --bg-surface: #ffffff;
-  --bg-surface-2: #f8fafc;
-  --bg-surface-hover: #f1f5f9;
-  --bg-header: rgba(255, 255, 255, 0.9);
+  --bg-surface-2: #f3f1ec;
+  --bg-surface-hover: #eceae3;
+  --bg-header: rgba(255, 255, 255, 0.96);
   --bg-input: #ffffff;
-  --bg-overlay: rgba(15, 23, 42, 0.42);
-  --border-line: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text-primary: #0f172a;
+  --bg-overlay: rgba(18, 21, 59, 0.4);
+  --border-line: #e7e4dc;
+  --border-strong: #d5d1c6;
+  --text-primary: #12153b;
   --text-secondary: #334155;
   --text-muted: #64748b;
   --accent-volt: var(--accent-primary);
@@ -73,25 +99,27 @@ html.light {
   --accent-volt-border: var(--accent-primary-border);
   /* Fixed semantic financial status colors (never change with theme) */
   --accent-cyan: #0891b2;
-  --accent-cyan-soft: rgba(8, 145, 178, 0.1);
-  --accent-cyan-border: rgba(8, 145, 178, 0.3);
+  --accent-cyan-soft: rgba(8, 145, 178, 0.08);
+  --accent-cyan-border: rgba(8, 145, 178, 0.24);
   --accent-amber: #b45309;
-  --accent-amber-soft: rgba(245, 158, 11, 0.12);
-  --accent-amber-border: rgba(245, 158, 11, 0.34);
+  --accent-amber-soft: rgba(245, 158, 11, 0.1);
+  --accent-amber-border: rgba(245, 158, 11, 0.28);
   --accent-rose: #e11d48;
-  --accent-rose-soft: rgba(225, 29, 72, 0.1);
-  --accent-rose-border: rgba(225, 29, 72, 0.3);
+  --accent-rose-soft: rgba(225, 29, 72, 0.08);
+  --accent-rose-border: rgba(225, 29, 72, 0.24);
   --accent-emerald: #059669;
-  --accent-emerald-soft: rgba(5, 150, 105, 0.11);
-  --accent-emerald-border: rgba(5, 150, 105, 0.3);
-  --shadow-panel: 0 1px 4px rgba(15, 23, 42, 0.06);
-  --grid-accent: rgba(15, 23, 42, 0.032);
-  --grid-line: rgba(15, 23, 42, 0.022);
-  --chart-grid: #e2e8f0;
+  --accent-emerald-soft: rgba(5, 150, 105, 0.08);
+  --accent-emerald-border: rgba(5, 150, 105, 0.24);
+  --shadow-panel: 0 1px 2px rgba(18, 21, 59, 0.04);
+  --shadow-card: var(--shadow-panel);
+  --shadow-popover: 0 12px 28px rgba(18, 21, 59, 0.12);
+  --grid-accent: transparent;
+  --grid-line: transparent;
+  --chart-grid: #e7e4dc;
   --chart-tick: #64748b;
   --tooltip-bg: #ffffff;
-  --tooltip-border: #cbd5e1;
-  --tooltip-text: #0f172a;
+  --tooltip-border: #d5d1c6;
+  --tooltip-text: #12153b;
 }
 
 /* Role-Scoped Accent Theme Presets (Athletic Emerald default, Cobalt, Teal, Burnished Gold) */
@@ -262,6 +290,29 @@ html.light[data-accent="gold"] {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Shared homogeneous surface utilities (mobile & desktop, Owner & Gérant) */
+.akhlij-card {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-line);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.akhlij-popover {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-line);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.akhlij-nav-active {
+  background-color: var(--nav-active-bg);
+  color: var(--nav-active-ink);
+  border: 1px solid var(--nav-active-border);
 }
 
 /* Smooth fade-in (GPU compositor only) */

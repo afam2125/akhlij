@@ -21,7 +21,7 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
   className,
 }) => {
   const isMono = variant === 'mono';
-  const paddingClass = size >= 40 ? 'p-1.5' : 'p-0.5';
+  const paddingClass = size >= 64 ? 'p-1' : 'p-0.5';
 
   return (
     <span
@@ -30,7 +30,11 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
         'relative inline-flex shrink-0 items-center justify-center overflow-hidden',
         isMono
           ? 'bg-white border border-black/25 rounded-lg p-0.5'
-          : cn('bg-white/95 rounded-2xl border border-[#D4AF37]/50 shadow-sm', paddingClass),
+          : cn(
+              'bg-white/95 border border-[#D4AF37]/50 shadow-sm',
+              size >= 40 ? 'rounded-2xl' : 'rounded-xl',
+              paddingClass
+            ),
         className
       )}
     >
@@ -43,7 +47,8 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
         decoding={isMono ? 'sync' : 'async'}
         referrerPolicy="no-referrer"
         className={cn(
-          'w-full h-full object-contain rounded-xl',
+          'w-full h-full object-contain',
+          size >= 40 ? 'rounded-xl' : 'rounded-lg',
           isMono && 'thermal-crest-logo rounded-md'
         )}
       />

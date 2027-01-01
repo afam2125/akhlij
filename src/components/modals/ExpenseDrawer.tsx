@@ -1,10 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Droplets, Sparkles, Wrench, Zap, MoreHorizontal, Users, Wallet, Receipt } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  Droplets,
+  Sparkles,
+  Wrench,
+  X,
+  Zap,
+  MoreHorizontal,
+  Users,
+  Wallet,
+  Receipt,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type { Expense, ExpenseCategory, Language, StaffMember } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { formatMAD, todayISO } from '@/lib/business-logic';
-import { fetchStaffFromD1, saveExpenseToD1 } from '@/lib/d1-api';
+import { ApiError, fetchStaffFromD1, saveExpenseToD1 } from '@/lib/d1-api';
 import type { ExpenseQuickChip } from '@/lib/expense-buckets';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +36,7 @@ interface ExpenseDrawerProps {
   onOpenChange: (open: boolean) => void;
   lang: Language;
   t: Translations;
+  availableBalanceMAD?: number;
   initialPrefill?: ExpenseDrawerPrefill | null;
   onSaved?: (expense: Expense & { id: number }) => void;
 }
@@ -44,11 +57,13 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
   onOpenChange,
   lang,
   t,
+  availableBalanceMAD,
   initialPrefill = null,
   onSaved,
 }) => {
   const isAr = lang === 'ar';
   const noteInputRef = useRef<HTMLInputElement>(null);
+  const billInputRef = useRef<HTMLInputElement>(null);
   const [quickChip, setQuickChip] = useState<ExpenseQuickChip>('operating');
   const [category, setCategory] = useState<ExpenseCategory>('cleaning');
   const [amountMAD, setAmountMAD] = useState<string>('');
@@ -60,8 +75,42 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
+  const [billPreviewUrl, setBillPreviewUrl] = useState<string | null>(null);
+  const [billFileName, setBillFileName] = useState<string>('');
+  const [serverAvailOverride, setServerAvailOverride] = useState<number | null>(null);
 
   const isStaffPayout = quickChip === 'salary' || quickChip === 'advance';
+  const hasLiveBalance =
+    typeof availableBalanceMAD === 'number' && Number.isFinite(availableBalanceMAD);
+  const effectiveAvailableMAD =
+    serverAvailOverride !== null
+      ? serverAvailOverride
+      : hasLiveBalance
+        ? Math.max(0, availableBalanceMAD)
+        : null;
+  const numericAmount = Number(amountMAD);
+  const isInsufficientBalance =
+    !isDemo &&
+    effectiveAvailableMAD !== null &&
+    Number.isFinite(numericAmount) &&
+    numericAmount > 0 &&
+    numericAmount > effectiveAvailableMAD + 0.001;
+
+  const formatInsufficientMsg = (avail: number): string => {
+    const clean = Math.max(0, Math.round((avail + Number.EPSILON) * 100) / 100);
+    const numStr = clean.toLocaleString(isAr ? 'ar-MA' : 'fr-FR', {
+      maximumFractionDigits: 2,
+    });
+    return isAr
+      ? `رصيد الصندوق غير كافٍ (المتاح: ${numStr} درهم)`
+      : `Solde de caisse insuffisant (disponible : ${numStr} MAD)`;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (billPreviewUrl) URL.revokeObjectURL(billPreviewUrl);
+    };
+  }, [billPreviewUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -69,6 +118,13 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
     setDate(todayISO());
     setIsDemo(false);
     setDemoTouched(false);
+    setServerAvailOverride(null);
+    setBillFileName('');
+    setBillPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    if (billInputRef.current) billInputRef.current.value = '';
 
     if (initialPrefill && (initialPrefill.chip === 'salary' || initialPrefill.chip === 'advance')) {
       const chip = initialPrefill.chip;
@@ -179,13 +235,18 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numericAmount = Number(amountMAD);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    const amt = Number(amountMAD);
+    if (!Number.isFinite(amt) || amt <= 0) {
       toast.error(
         lang === 'ar'
           ? 'المرجو إدخال مبلغ مصروف صحيح'
           : 'Veuillez saisir un montant valide'
       );
+      return;
+    }
+
+    if (!isDemo && effectiveAvailableMAD !== null && amt > effectiveAvailableMAD + 0.001) {
+      toast.error(formatInsufficientMsg(effectiveAvailableMAD));
       return;
     }
 
@@ -200,7 +261,7 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
       const payload: Expense = {
         date: date || todayISO(),
         category,
-        amountMAD: Math.round(numericAmount * 100) / 100,
+        amountMAD: Math.round(amt * 100) / 100,
         note: note.trim() || undefined,
         spentAt: new Date().toISOString(),
         staffId: parsedStaffId,
@@ -213,10 +274,15 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
       });
       await onSaved?.(saved);
       onOpenChange(false);
-    } catch {
-      toast.error(
-        lang === 'ar' ? 'حدث خطأ أثناء حفظ المصروف' : 'Erreur lors de l’enregistrement'
-      );
+    } catch (err) {
+      if (err instanceof ApiError && err.availableBalance !== undefined) {
+        setServerAvailOverride(err.availableBalance);
+        toast.error(formatInsufficientMsg(err.availableBalance));
+      } else {
+        toast.error(
+          lang === 'ar' ? 'حدث خطأ أثناء حفظ المصروف' : 'Erreur lors de l’enregistrement'
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -235,13 +301,36 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
           <Button type="button" variant="outline" size="touch" onClick={() => onOpenChange(false)}>
             {t.common.cancel}
           </Button>
-          <Button type="submit" form="expense-drawer-form" size="touch" disabled={saving}>
+          <Button
+            type="submit"
+            form="expense-drawer-form"
+            size="touch"
+            disabled={saving || isInsufficientBalance}
+          >
             {t.cashDrawer.saveExpenseBtn}
           </Button>
         </div>
       }
     >
       <form id="expense-drawer-form" onSubmit={handleSubmit} className="space-y-5">
+        {effectiveAvailableMAD !== null && !isDemo && (
+          <div
+            className={cn(
+              'flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm transition-colors',
+              isInsufficientBalance
+                ? 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/70 text-[var(--accent-rose)]'
+                : 'border-[var(--border-line)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]'
+            )}
+          >
+            <span className="flex items-center gap-2 font-bold">
+              <Wallet className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'الرصيد المتاح في الصندوق' : 'Solde disponible en caisse'}</span>
+            </span>
+            <span className="font-num tabular-nums font-black whitespace-nowrap">
+              {formatMAD(effectiveAvailableMAD)}
+            </span>
+          </div>
+        )}
         {/* Quick Category Chips (pure UI tagging via standard note prefixes) */}
         <div className="space-y-2">
           <Label>{isAr ? 'تصنيف سريع' : 'Type rapide'}</Label>
@@ -399,6 +488,16 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
           </div>
         </div>
 
+        {isInsufficientBalance && effectiveAvailableMAD !== null && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] px-3.5 py-2.5 text-xs font-extrabold text-[var(--accent-rose)]"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{formatInsufficientMsg(effectiveAvailableMAD)}</span>
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <Label htmlFor="expense-note">
             {t.common.notes}{' '}
@@ -424,6 +523,71 @@ export const ExpenseDrawer: React.FC<ExpenseDrawerProps> = ({
                 : t.cashDrawer.expenseNotePlaceholder
             }
           />
+        </div>
+
+        {/* Optional bill/receipt photo attachment via native file picker (no eager camera request) */}
+        <div className="space-y-2">
+          <Label htmlFor="expense-bill-photo">
+            {isAr ? 'صورة الفاتورة / الوصل' : 'Photo de facture / reçu'}{' '}
+            <span className="text-[var(--text-muted)]">({t.common.optional})</span>
+          </Label>
+          <input
+            ref={billInputRef}
+            id="expense-bill-photo"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const url = URL.createObjectURL(file);
+              setBillFileName(file.name);
+              setBillPreviewUrl((prev) => {
+                if (prev) URL.revokeObjectURL(prev);
+                return url;
+              });
+            }}
+          />
+          {billPreviewUrl ? (
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] p-2.5">
+              <img
+                src={billPreviewUrl}
+                alt={isAr ? 'معاينة الفاتورة' : 'Aperçu du reçu'}
+                className="h-12 w-12 shrink-0 rounded-xl object-cover border border-[var(--border-line)]"
+              />
+              <span className="min-w-0 flex-1 truncate text-xs font-bold text-[var(--text-primary)]">
+                {billFileName}
+              </span>
+              <button
+                type="button"
+                aria-label={isAr ? 'إزالة الصورة' : 'Supprimer la photo'}
+                onClick={() => {
+                  setBillFileName('');
+                  setBillPreviewUrl((prev) => {
+                    if (prev) URL.revokeObjectURL(prev);
+                    return null;
+                  });
+                  if (billInputRef.current) billInputRef.current.value = '';
+                }}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => billInputRef.current?.click()}
+              className="w-full justify-center gap-2 rounded-xl h-11"
+            >
+              <Camera className="h-4 w-4 shrink-0" />
+              <span>
+                {isAr ? 'إرفاق صورة فاتورة أو إيصال' : 'Joindre une photo de facture / reçu'}
+              </span>
+            </Button>
+          )}
         </div>
 
         <label className="flex items-center gap-2.5 rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-2.5 text-xs font-bold text-[var(--text-primary)] cursor-pointer">

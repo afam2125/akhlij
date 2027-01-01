@@ -570,6 +570,7 @@ async function upsertCloseout(
 interface UpsertTransactionResult {
   status: number;
   error?: string;
+  availableBalance?: number;
   record?: unknown;
   existed?: boolean;
   auditEvents?: Array<{
@@ -579,6 +580,43 @@ interface UpsertTransactionResult {
     isDemo: 0 | 1;
     summary: Record<string, unknown>;
   }>;
+}
+
+async function computeAvailableCaisseBalance(
+  db: D1Database,
+  gymId: string
+): Promise<number> {
+  let openingFloat = 0;
+  try {
+    const settingRes = await db
+      .prepare("SELECT value_json FROM gym_settings WHERE gym_id = ? AND key = ?")
+      .bind(gymId, "openingFloatMAD")
+      .first<{ value_json: string }>();
+    if (settingRes && typeof settingRes.value_json === "string") {
+      const parsed = JSON.parse(settingRes.value_json);
+      const num = Number(parsed);
+      if (Number.isFinite(num) && num >= 0) openingFloat = num;
+    }
+  } catch {
+    // fallback to 0 if setting table is empty
+  }
+
+  const agg = await db
+    .prepare(
+      `SELECT
+         COALESCE(SUM(CASE WHEN lower(type) != 'expense' AND lower(COALESCE(payment_method, 'cash')) = 'cash' THEN amount ELSE 0 END), 0) AS cash_in,
+         COALESCE(SUM(CASE WHEN lower(type) = 'expense' THEN amount ELSE 0 END), 0) AS cash_out
+       FROM transactions
+       WHERE gym_id = ?
+         AND is_demo = 0
+         AND voided_at IS NULL`
+    )
+    .bind(gymId)
+    .first<{ cash_in: unknown; cash_out: unknown }>();
+
+  const cashIn = asFiniteNum(agg?.cash_in, 0);
+  const cashOut = asFiniteNum(agg?.cash_out, 0);
+  return roundMAD(openingFloat + cashIn - cashOut);
 }
 
 async function upsertTransaction(
@@ -595,9 +633,15 @@ async function upsertTransaction(
   }
 
   const existing = await db
-    .prepare("SELECT id, voided_at FROM transactions WHERE id = ? AND gym_id = ?")
+    .prepare("SELECT id, type, amount, is_demo, voided_at FROM transactions WHERE id = ? AND gym_id = ?")
     .bind(id, gymId)
-    .first<{ id: string; voided_at: string | null }>();
+    .first<{
+      id: string;
+      type: string;
+      amount: number;
+      is_demo: number;
+      voided_at: string | null;
+    }>();
 
   if (existing && existing.voided_at) {
     return {
@@ -614,6 +658,26 @@ async function upsertTransaction(
   const demoBatch = isDemo
     ? asStr(t.demo_batch ?? t.demoBatch, "manual").trim().slice(0, 80) || "manual"
     : null;
+
+  if (type === "expense" && isDemo === 0) {
+    const baseAvailable = await computeAvailableCaisseBalance(db, gymId);
+    const prevAmount =
+      existing &&
+      String(existing.type || "").toLowerCase() === "expense" &&
+      asBoolInt(existing.is_demo) === 0 &&
+      !existing.voided_at
+        ? asFiniteNum(existing.amount, 0)
+        : 0;
+    const effectiveAvailable = roundMAD(baseAvailable + prevAmount);
+    if (amount > effectiveAvailable + 0.001) {
+      const safeAvail = Math.max(0, effectiveAvailable);
+      return {
+        status: 400,
+        availableBalance: safeAvail,
+        error: `Solde de caisse insuffisant (disponible : ${safeAvail} MAD)`,
+      };
+    }
+  }
 
   let paymentType: PaymentType = "FULL";
   let metaToStore: Record<string, unknown> | null = null;
@@ -1136,7 +1200,16 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
       const target = (body.record ?? body.transaction) as TransactionBody;
       const result = await upsertTransaction(env.DB, gymId, target);
       if (result.status !== 200) {
-        return json({ ok: false, error: result.error }, result.status);
+        return json(
+          {
+            ok: false,
+            error: result.error,
+            ...(result.availableBalance !== undefined
+              ? { availableBalance: result.availableBalance }
+              : {}),
+          },
+          result.status
+        );
       }
       const rec = result.record as Record<string, unknown>;
       for (const evt of result.auditEvents ?? []) {
@@ -1395,7 +1468,18 @@ export const onRequestPost: PagesFunction<GymEnv> = async ({ request, env }) => 
     for (const t of transactionsInput) {
       if (t && typeof t === "object") {
         const res = await upsertTransaction(env.DB, gymId, t);
-        if (res.status !== 200) return json({ ok: false, error: res.error }, res.status);
+        if (res.status !== 200) {
+          return json(
+            {
+              ok: false,
+              error: res.error,
+              ...(res.availableBalance !== undefined
+                ? { availableBalance: res.availableBalance }
+                : {}),
+            },
+            res.status
+          );
+        }
         savedTransactions.push(res.record);
       }
     }

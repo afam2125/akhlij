@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import type { Language, StaffMember } from '@/types/gym';
 import { formatMAD, todayISO } from '@/lib/business-logic';
 import {
+  ApiError,
   createStaffInD1,
   fetchStaffFromD1,
   updateStaffInD1,
@@ -98,13 +99,18 @@ export const StaffView: React.FC<StaffViewProps> = ({
         const res = await fetchStaffFromD1(targetMonth, { includeInactive });
         setStaffList(res.staff);
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : isAr
-              ? 'تعذر تحميل لائحة الطاقم'
-              : 'Impossible de charger l’équipe'
-        );
+        if (err instanceof ApiError && err.status === 404) {
+          setStaffList([]);
+          setError(null);
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : isAr
+                ? 'تعذر تحميل لائحة الطاقم'
+                : 'Impossible de charger l’équipe'
+          );
+        }
       } finally {
         setLoading(false);
       }
@@ -383,9 +389,9 @@ export const StaffView: React.FC<StaffViewProps> = ({
           </CardContent>
         </Card>
 
-        <Card className="border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)]/30">
+        <Card>
           <CardContent className="p-4 space-y-1">
-            <p className="text-xs font-bold text-[var(--accent-cyan)]">
+            <p className="text-xs font-bold text-[var(--text-muted)]">
               {isAr ? 'المدفوع / التسبيقات' : 'Payé / Avances'}
             </p>
             <p
@@ -397,22 +403,9 @@ export const StaffView: React.FC<StaffViewProps> = ({
           </CardContent>
         </Card>
 
-        <Card
-          className={cn(
-            summary.totalRemaining > 0
-              ? 'border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/30'
-              : 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/30'
-          )}
-        >
+        <Card>
           <CardContent className="p-4 space-y-1">
-            <p
-              className={cn(
-                'text-xs font-bold',
-                summary.totalRemaining > 0
-                  ? 'text-[var(--accent-amber)]'
-                  : 'text-[var(--accent-emerald)]'
-              )}
-            >
+            <p className="text-xs font-bold text-[var(--text-muted)]">
               {isAr ? 'المتبقي للأداء' : 'Reste à payer'}
             </p>
             <p
@@ -571,7 +564,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                     </div>
 
                     <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border-line)]">
-                      <div className="rounded-lg bg-[var(--bg-surface-2)] px-2.5 py-2 text-center">
+                      <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2.5 py-2 text-center">
                         <p className="text-[10px] font-bold text-[var(--text-muted)]">
                           {isAr ? 'الراتب' : 'Salaire'}
                         </p>
@@ -582,8 +575,8 @@ export const StaffView: React.FC<StaffViewProps> = ({
                           {formatMAD(member.monthlySalary).replace(' MAD', '')}
                         </p>
                       </div>
-                      <div className="rounded-lg bg-[var(--accent-cyan-soft)]/70 px-2.5 py-2 text-center">
-                        <p className="text-[10px] font-bold text-[var(--accent-cyan)]">
+                      <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2.5 py-2 text-center">
+                        <p className="text-[10px] font-bold text-[var(--text-muted)]">
                           {isAr ? 'المدفوع' : 'Payé'}
                         </p>
                         <p
@@ -593,22 +586,8 @@ export const StaffView: React.FC<StaffViewProps> = ({
                           {formatMAD(member.paidThisMonth).replace(' MAD', '')}
                         </p>
                       </div>
-                      <div
-                        className={cn(
-                          'rounded-lg px-2.5 py-2 text-center',
-                          settled
-                            ? 'bg-[var(--accent-emerald-soft)]/70'
-                            : 'bg-[var(--accent-amber-soft)]/70'
-                        )}
-                      >
-                        <p
-                          className={cn(
-                            'text-[10px] font-bold',
-                            settled
-                              ? 'text-[var(--accent-emerald)]'
-                              : 'text-[var(--accent-amber)]'
-                          )}
-                        >
+                      <div className="rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] px-2.5 py-2 text-center">
+                        <p className="text-[10px] font-bold text-[var(--text-muted)]">
                           {isAr ? 'المتبقي' : 'Reste'}
                         </p>
                         <p

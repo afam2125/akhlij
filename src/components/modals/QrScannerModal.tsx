@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Camera, CameraOff } from 'lucide-react';
+import { Camera, CameraOff, Search } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
+import type { Language } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,21 +17,33 @@ interface QrScannerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   t: Translations;
+  lang?: Language;
   onScan: (decodedText: string) => void;
+  onManualFallback?: () => void;
 }
 
 export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   open,
   onOpenChange,
   t,
+  lang = 'ar',
   onScan,
+  onManualFallback,
 }) => {
+  const isAr = lang === 'ar';
   const rawId = useId().replace(/:/g, '');
   const containerId = `akhlij-qr-${rawId}`;
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const handledRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+
+  const handleManualSearch = () => {
+    onOpenChange(false);
+    if (onManualFallback) {
+      window.setTimeout(() => onManualFallback(), 60);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -106,22 +119,50 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           <DialogDescription>{t.checkin.scannerHint}</DialogDescription>
         </DialogHeader>
 
-        <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-900 min-h-[260px] flex items-center justify-center">
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-line)] bg-[#0d1024] min-h-[260px] flex items-center justify-center">
           <div id={containerId} className="w-full" />
           {starting && !error && (
-            <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 text-xs text-white">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#0d1024]/85 text-xs font-semibold text-white">
               {t.common.loading}
             </div>
           )}
           {error && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50 p-6 text-center text-xs text-rose-700">
-              <CameraOff className="h-7 w-7 text-rose-500" />
-              <p className="leading-relaxed">{error}</p>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--bg-surface-2)] p-6 text-center text-xs text-[var(--accent-rose)]">
+              <CameraOff className="h-7 w-7 text-[var(--accent-rose)]" />
+              <p className="leading-relaxed font-semibold">{error}</p>
+              {onManualFallback && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleManualSearch}
+                  className="mt-1 gap-1.5"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>
+                    {isAr
+                      ? 'البحث بالاسم أو الهاتف'
+                      : 'Rechercher par nom ou téléphone'}
+                  </span>
+                </Button>
+              )}
             </div>
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2">
+          {onManualFallback && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleManualSearch}
+              className="w-full gap-1.5"
+            >
+              <Search className="h-4 w-4" />
+              <span>
+                {isAr ? 'بحث يدوي' : 'Recherche manuelle'}
+              </span>
+            </Button>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)} className="w-full">
             {t.checkin.stopCameraQr}
           </Button>

@@ -215,7 +215,7 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
         {banner?.type === 'success' && (
           <div className="animate-row-flash flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] p-5">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="animate-check-pop flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_18px_rgba(163,230,53,0.3)]">
+              <div className="animate-check-pop flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[var(--shadow-card)]">
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <div className="min-w-0">
@@ -501,12 +501,14 @@ export const QuickCheckInView: React.FC<QuickCheckInViewProps> = ({
         </DialogContent>
       </Dialog>
 
-      {/* Optional Camera QR Scanner Modal */}
+      {/* Optional Camera QR Scanner Modal (on-demand only) */}
       <QrScannerModal
         open={scannerOpen}
         onOpenChange={setScannerOpen}
         t={t}
+        lang={lang}
         onScan={handleQrDecoded}
+        onManualFallback={() => inputRef.current?.focus()}
       />
     </div>
   );

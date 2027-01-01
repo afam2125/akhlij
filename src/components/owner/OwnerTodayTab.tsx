@@ -293,36 +293,31 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
   }, [activeKpi, isAr, finance, stats, monthLabel, monthPayments.length, goalMAD]);
 
   return (
-    <div className="space-y-3.5 w-full max-w-2xl mx-auto">
-      {/* 2x2 KPI Grid — tap any card for formula breakdown bottom sheet */}
-      <div className="grid grid-cols-2 gap-3 w-full">
+    <div className="space-y-4 w-full max-w-2xl mx-auto">
+      {/* 2x2 KPI Grid — uniform calm surfaces; tap any card for formula breakdown */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-3.5 w-full">
         {/* 1. Net Profit */}
         <button
           type="button"
           onClick={() => setActiveKpi('profit')}
-          className={cn(
-            'min-w-0 text-start rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform cursor-pointer',
-            finance.realProfitMAD >= 0
-              ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/50'
-              : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/55'
-          )}
+          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'صافي الربح الحقيقي' : 'Bénéfice réel'}
             </span>
             <span
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border bg-[var(--bg-surface)]',
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border',
                 finance.realProfitMAD >= 0
-                  ? 'border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]'
-                  : 'border-[var(--accent-rose-border)] text-[var(--accent-rose)]'
+                  ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                  : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
               )}
             >
               {finance.realProfitMAD >= 0 ? (
-                <TrendingUp className="h-3.5 w-3.5" />
+                <TrendingUp className="h-4 w-4" />
               ) : (
-                <TrendingDown className="h-3.5 w-3.5" />
+                <TrendingDown className="h-4 w-4" />
               )}
             </span>
           </div>
@@ -330,7 +325,7 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[20px] sm:text-[22px] font-black leading-none truncate',
+                'font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none truncate',
                 finance.realProfitMAD >= 0
                   ? 'text-[var(--accent-emerald)]'
                   : 'text-[var(--accent-rose)]'
@@ -338,7 +333,9 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
             >
               {finance.realProfitMAD < 0 ? '−' : ''}
               <AnimatedNumber value={Math.abs(finance.realProfitMAD)} />
-              <span className="ms-1 text-[10px] font-bold opacity-80">{currencyLabel}</span>
+              <span className="ms-1 text-[10px] font-bold text-[var(--text-muted)]">
+                {currencyLabel}
+              </span>
             </p>
             <p className="mt-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate">
               {isAr ? 'اضغط لعرض التفاصيل' : 'Voir le calcul'}
@@ -350,33 +347,28 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveKpi('drawer')}
-          className={cn(
-            'min-w-0 text-start rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform cursor-pointer',
-            finance.cashRemainingInDrawerMAD >= 0
-              ? 'border-[var(--border-line)] bg-[var(--bg-surface)]'
-              : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/50'
-          )}
+          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'رصيد الصندوق' : 'Solde caisse'}
             </span>
             <span
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border',
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border',
                 finance.cashRemainingInDrawerMAD >= 0
-                  ? 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
-                  : 'border-[var(--accent-rose-border)] bg-[var(--bg-surface)] text-[var(--accent-rose)]'
+                  ? 'border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#12153B] dark:text-[#F5DC7F]'
+                  : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
               )}
             >
-              <Wallet className="h-3.5 w-3.5" />
+              <Wallet className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[20px] sm:text-[22px] font-black leading-none truncate',
+                'font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none truncate',
                 finance.cashRemainingInDrawerMAD >= 0
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--accent-rose)]'
@@ -398,20 +390,20 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveKpi('members')}
-          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
+          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'المشتركون النشطون' : 'Membres actifs'}
             </span>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
-              <Users className="h-3.5 w-3.5" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#12153B]/15 bg-[#12153B]/8 text-[#12153B] dark:border-[#D4AF37]/35 dark:bg-[#D4AF37]/12 dark:text-[#F5DC7F]">
+              <Users className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
-              className="font-num tabular-nums text-[22px] sm:text-[24px] font-black leading-none text-[var(--text-primary)]"
+              className="font-num tabular-nums text-[21px] sm:text-[24px] font-black leading-none text-[var(--text-primary)]"
             >
               <AnimatedNumber value={stats.activeCount} />
             </p>
@@ -430,20 +422,20 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
         <button
           type="button"
           onClick={() => setActiveKpi('collected')}
-          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
+          className="min-w-0 text-start rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3 active:scale-[0.98] transition-transform cursor-pointer"
         >
-          <div className="flex items-start justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'المداخيل المحصّلة' : 'Encaissements'}
             </span>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
-              <Banknote className="h-3.5 w-3.5" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#8C6D14] dark:text-[#F5DC7F]">
+              <Banknote className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
-              className="font-num tabular-nums text-[20px] sm:text-[22px] font-black leading-none truncate text-[var(--text-primary)]"
+              className="font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none truncate text-[var(--text-primary)]"
             >
               <AnimatedNumber value={finance.collectedCashMAD} />
               <span className="ms-1 text-[10px] font-bold text-[var(--text-muted)]">
@@ -459,7 +451,7 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
       </div>
 
       {/* Gym Health Progress Bar + 1-Line Status Badge */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-[15px] font-black text-[var(--text-primary)] truncate">
@@ -483,15 +475,15 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
                 setEditingGoal(true);
               }}
               aria-label={isAr ? 'تعديل الهدف الشهري' : 'Modifier l’objectif'}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-line)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Pencil className="h-3 w-3" />
+              <Pencil className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
 
-        <div className="space-y-1.5">
-          <div className="h-3 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
+        <div className="space-y-2">
+          <div className="h-2.5 w-full rounded-full bg-[var(--bg-surface-2)] overflow-hidden">
             <div
               className={cn('h-full rounded-full transition-all duration-500 ease-out', healthMeta.bar)}
               style={{ width: `${goalPctClamped}%` }}
@@ -514,12 +506,12 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
                     if (e.key === 'Enter') handleSaveGoal();
                     if (e.key === 'Escape') setEditingGoal(false);
                   }}
-                  className="h-7 w-24 text-xs font-num tabular-nums px-2 rounded-lg"
+                  className="h-8 w-24 text-xs font-num tabular-nums px-2 rounded-lg"
                 />
                 <button
                   type="button"
                   onClick={handleSaveGoal}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#12153B] text-[#F5DC7F] border border-[#D4AF37]/50 cursor-pointer"
                   aria-label={isAr ? 'حفظ' : 'Enregistrer'}
                 >
                   <Check className="h-3.5 w-3.5" />
@@ -527,7 +519,7 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingGoal(false)}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-line)] text-[var(--text-muted)] cursor-pointer"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-line)] text-[var(--text-muted)] cursor-pointer"
                   aria-label={isAr ? 'إلغاء' : 'Annuler'}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -543,10 +535,10 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
       </section>
 
       {/* New Members Today Counter + Counts-Only Alert Strip */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-4 sm:px-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#12153B] dark:text-[#F5DC7F]">
               <UserPlus className="h-4.5 w-4.5" />
             </span>
             <div className="min-w-0">
@@ -560,14 +552,14 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
           </div>
           <span
             dir="ltr"
-            className="font-num tabular-nums text-2xl font-black text-[var(--accent-emerald)] shrink-0"
+            className="font-num tabular-nums text-2xl font-black text-[var(--text-primary)] shrink-0"
           >
             +<AnimatedNumber value={stats.newToday} />
           </span>
         </div>
 
-        <div className="grid grid-cols-2 divide-x divide-[var(--border-line)] border-t border-[var(--border-line)] bg-[var(--bg-surface-2)]/50">
-          <div className="flex items-center justify-center gap-1.5 px-2 py-2.5 text-xs font-extrabold text-[var(--accent-amber)]">
+        <div className="grid grid-cols-2 divide-x divide-[var(--border-line)] border-t border-[var(--border-line)] bg-[var(--bg-surface-2)]/40">
+          <div className="flex items-center justify-center gap-1.5 px-2.5 py-3 text-xs font-extrabold text-[var(--accent-amber)]">
             <Clock className="h-3.5 w-3.5 shrink-0" />
             <span className="font-num tabular-nums truncate">
               {isAr

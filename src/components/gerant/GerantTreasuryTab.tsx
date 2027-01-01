@@ -227,15 +227,17 @@ export const GerantTreasuryTab: React.FC<GerantTreasuryTabProps> = ({
 
   return (
     <div className="space-y-4 w-full">
-      {/* Quick-log buttons: Operating expense, Staff advance/payout, Owner withdrawal */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Quick-log buttons: uniform hairline cards with soft icon badges */}
+      <div className="grid grid-cols-3 gap-2.5">
         <button
           type="button"
           onClick={() => onOpenExpense('operating')}
-          className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/60 px-2 py-3 text-[var(--accent-rose)] active:scale-95 transition-transform cursor-pointer"
+          className="flex min-h-[82px] flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-2 py-3.5 text-[var(--text-primary)] active:scale-95 transition-transform cursor-pointer"
         >
-          <Wrench className="h-5 w-5 shrink-0" />
-          <span className="text-[11px] font-black leading-tight text-center">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
+            <Wrench className="h-4.5 w-4.5 shrink-0" />
+          </span>
+          <span className="text-[11px] font-extrabold leading-tight text-center">
             {isAr ? 'مصروف' : 'Dépense'}
           </span>
         </button>
@@ -243,10 +245,12 @@ export const GerantTreasuryTab: React.FC<GerantTreasuryTabProps> = ({
         <button
           type="button"
           onClick={() => onOpenExpense('advance')}
-          className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)]/60 px-2 py-3 text-[var(--accent-cyan)] active:scale-95 transition-transform cursor-pointer"
+          className="flex min-h-[82px] flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-2 py-3.5 text-[var(--text-primary)] active:scale-95 transition-transform cursor-pointer"
         >
-          <Users className="h-5 w-5 shrink-0" />
-          <span className="text-[11px] font-black leading-tight text-center">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#12153B]/15 bg-[#12153B]/8 text-[#12153B] dark:border-[#D4AF37]/35 dark:bg-[#D4AF37]/12 dark:text-[#F5DC7F]">
+            <Users className="h-4.5 w-4.5 shrink-0" />
+          </span>
+          <span className="text-[11px] font-extrabold leading-tight text-center">
             {isAr ? 'تسبيق / صرف' : 'Avance'}
           </span>
         </button>
@@ -254,20 +258,22 @@ export const GerantTreasuryTab: React.FC<GerantTreasuryTabProps> = ({
         <button
           type="button"
           onClick={() => onOpenExpense('owner_withdrawal')}
-          className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/60 px-2 py-3 text-[var(--accent-amber)] active:scale-95 transition-transform cursor-pointer"
+          className="flex min-h-[82px] flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-2 py-3.5 text-[var(--text-primary)] active:scale-95 transition-transform cursor-pointer"
         >
-          <Wallet className="h-5 w-5 shrink-0" />
-          <span className="text-[11px] font-black leading-tight text-center">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#8C6D14] dark:text-[#F5DC7F]">
+            <Wallet className="h-4.5 w-4.5 shrink-0" />
+          </span>
+          <span className="text-[11px] font-extrabold leading-tight text-center">
             {isAr ? 'سحب المالك' : 'Retrait'}
           </span>
         </button>
       </div>
 
       {/* Evening Shift Closeout Card */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <ClipboardCheck className="h-5 w-5 text-[var(--accent-volt)] shrink-0" />
+            <ClipboardCheck className="h-5 w-5 text-[#8C6D14] dark:text-[#D4AF37] shrink-0" />
             <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
               {isAr ? 'إغلاق الوردية' : 'Clôture de caisse'}
             </h2>
@@ -319,7 +325,7 @@ export const GerantTreasuryTab: React.FC<GerantTreasuryTabProps> = ({
         <Button
           type="button"
           onClick={onOpenCloseout}
-          className="h-11 w-full rounded-xl font-black text-sm"
+          className="h-11 w-full rounded-xl border border-[#D4AF37]/50 bg-[#12153B] text-[#F5DC7F] hover:bg-[#191d4f] font-black text-sm"
         >
           {shiftStats.todayCloseout
             ? isAr
@@ -332,8 +338,8 @@ export const GerantTreasuryTab: React.FC<GerantTreasuryTabProps> = ({
       </section>
 
       {/* Today's Transaction Feed with Soft-Void & Receipt Trigger */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-line)]">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-[var(--border-line)]">
           <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
             {isAr ? 'عمليات اليوم' : 'Opérations du jour'}
           </h2>

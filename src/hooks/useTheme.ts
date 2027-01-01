@@ -6,11 +6,11 @@ const STORAGE_KEY = 'akhlij_theme';
 
 export function useTheme() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
-    if (typeof window === 'undefined') return 'dark';
+    if (typeof window === 'undefined') return 'light';
     try {
-      return window.localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark';
+      return window.localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   });
 
@@ -27,7 +27,7 @@ export function useTheme() {
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0F172A' : '#F8FAFC');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#12153B' : '#F7F6F2');
     }
   }, [theme]);
 

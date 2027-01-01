@@ -1013,7 +1013,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
       >
         {/* 1. Total Revenue */}
-        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] border-t-2 border-t-[var(--accent-volt)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-volt-border)]">
+        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] transition-colors duration-150 hover:border-[var(--border-strong)]">
           <div className="relative z-10 flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiRevenue}</span>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
@@ -1062,7 +1062,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         </Card>
 
         {/* 2. Total Expenses */}
-        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] border-t-2 border-t-[var(--accent-rose)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-rose-border)]">
+        <Card className="relative overflow-hidden p-4 pb-8 sm:p-5 sm:pb-11 flex flex-col justify-between min-h-[132px] sm:min-h-[158px] transition-colors duration-150 hover:border-[var(--border-strong)]">
           <div className="relative z-10 flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiExpenses}</span>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
@@ -1110,21 +1110,11 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
           </div>
         </Card>
 
-        {/* 3. Net Cash (Hero Athletic Command Card — Primary lime halo anchored here) */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--accent-volt-border)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-[var(--shadow-panel)] flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-volt)]">
-          <div
-            className="pointer-events-none absolute -top-10 -end-10 h-36 w-36 rounded-full"
-            style={{
-              background:
-                netCash >= 0
-                  ? 'radial-gradient(circle, var(--accent-primary-glow) 0%, transparent 70%)'
-                  : 'radial-gradient(circle, rgba(251,113,133,0.24) 0%, rgba(251,113,133,0) 70%)',
-            }}
-            aria-hidden="true"
-          />
+        {/* 3. Net Cash */}
+        <div className="relative overflow-hidden rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-[var(--shadow-panel)] flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-colors duration-150 hover:border-[var(--border-strong)]">
           <div className="relative flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-primary)]">{t.reports.kpiNetCash}</span>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#8C6D14] dark:text-[#F5DC7F]">
               <Wallet className="h-4.5 w-4.5" />
             </span>
           </div>
@@ -1148,7 +1138,7 @@ export const HistoryReportsView: React.FC<HistoryReportsViewProps> = ({
         </div>
 
         {/* 4. Cumulative Cash Variance */}
-        <Card className="p-4 sm:p-5 flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--border-strong)]">
+        <Card className="p-4 sm:p-5 flex flex-col justify-between min-h-[126px] sm:min-h-[158px] transition-colors duration-150 hover:border-[var(--border-strong)]">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-[var(--text-secondary)]">{t.reports.kpiVariance}</span>
             <span

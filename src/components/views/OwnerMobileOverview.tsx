@@ -503,33 +503,26 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         </button>
       </div>
 
-      {/* Above-the-Fold 2x2 KPI Grid */}
-      <div className="grid grid-cols-2 gap-3 w-full">
+      {/* Above-the-Fold 2x2 KPI Grid — uniform calm hairline surfaces */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-3.5 w-full">
         {/* 1. Real Net Profit */}
-        <div
-          className={cn(
-            'min-w-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-2',
-            finance.realProfitMAD >= 0
-              ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/50'
-              : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/60'
-          )}
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'صافي الربح الحقيقي' : 'Bénéfice réel'}
             </span>
             <span
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border',
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border',
                 finance.realProfitMAD >= 0
-                  ? 'border-[var(--accent-emerald-border)] bg-[var(--bg-surface)] text-[var(--accent-emerald)]'
-                  : 'border-[var(--accent-rose-border)] bg-[var(--bg-surface)] text-[var(--accent-rose)]'
+                  ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                  : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
               )}
             >
               {finance.realProfitMAD >= 0 ? (
-                <TrendingUp className="h-3.5 w-3.5" />
+                <TrendingUp className="h-4 w-4" />
               ) : (
-                <TrendingDown className="h-3.5 w-3.5" />
+                <TrendingDown className="h-4 w-4" />
               )}
             </span>
           </div>
@@ -537,7 +530,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[20px] font-black leading-none tracking-tight truncate',
+                'font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none tracking-tight truncate',
                 finance.realProfitMAD >= 0
                   ? 'text-[var(--accent-emerald)]'
                   : 'text-[var(--accent-rose)]'
@@ -545,7 +538,9 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
             >
               {finance.realProfitMAD < 0 ? '−' : ''}
               <AnimatedNumber value={Math.abs(finance.realProfitMAD)} />
-              <span className="ms-1 text-[10px] font-bold opacity-80">{currencyLabel}</span>
+              <span className="ms-1 text-[10px] font-bold text-[var(--text-muted)]">
+                {currencyLabel}
+              </span>
             </p>
             <p className="mt-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate">
               {isAr ? 'بعد المصاريف والرواتب' : 'Après charges & salaires'}
@@ -554,34 +549,27 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         </div>
 
         {/* 2. Cash Remaining in Drawer */}
-        <div
-          className={cn(
-            'min-w-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-2',
-            finance.cashRemainingInDrawerMAD >= 0
-              ? 'border-[var(--border-line)] bg-[var(--bg-surface)]'
-              : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/50'
-          )}
-        >
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'رصيد الصندوق' : 'Solde caisse'}
             </span>
             <span
               className={cn(
-                'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border',
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border',
                 finance.cashRemainingInDrawerMAD >= 0
-                  ? 'border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]'
-                  : 'border-[var(--accent-rose-border)] bg-[var(--bg-surface)] text-[var(--accent-rose)]'
+                  ? 'border-[#D4AF37]/35 bg-[#D4AF37]/12 text-[#12153B] dark:text-[#F5DC7F]'
+                  : 'border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]'
               )}
             >
-              <Wallet className="h-3.5 w-3.5" />
+              <Wallet className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
               className={cn(
-                'font-num tabular-nums text-[20px] font-black leading-none tracking-tight truncate',
+                'font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none tracking-tight truncate',
                 finance.cashRemainingInDrawerMAD >= 0
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--accent-rose)]'
@@ -606,19 +594,19 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         </div>
 
         {/* 3. Active Members (+X / -X monthly delta) */}
-        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'المشتركون النشطون' : 'Membres actifs'}
             </span>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-volt-border)] bg-[var(--accent-volt-soft)] text-[var(--accent-volt)]">
-              <Users className="h-3.5 w-3.5" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#12153B]/15 bg-[#12153B]/8 text-[#12153B] dark:border-[#D4AF37]/35 dark:bg-[#D4AF37]/12 dark:text-[#F5DC7F]">
+              <Users className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
-              className="font-num tabular-nums text-[22px] font-black leading-none tracking-tight text-[var(--text-primary)]"
+              className="font-num tabular-nums text-[21px] sm:text-[24px] font-black leading-none tracking-tight text-[var(--text-primary)]"
             >
               <AnimatedNumber value={memberStats.activeCount} />
             </p>
@@ -634,19 +622,19 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
         </div>
 
         {/* 4. Collected Cash (current month) */}
-        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-extrabold leading-tight text-[var(--text-secondary)]">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold leading-snug text-[var(--text-secondary)]">
               {isAr ? 'المداخيل المحصّلة' : 'Encaissements'}
             </span>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
-              <Banknote className="h-3.5 w-3.5" />
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#8C6D14] dark:text-[#F5DC7F]">
+              <Banknote className="h-4 w-4" />
             </span>
           </div>
           <div className="min-w-0">
             <p
               dir="ltr"
-              className="font-num tabular-nums text-[20px] font-black leading-none tracking-tight text-[var(--text-primary)] truncate"
+              className="font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none tracking-tight text-[var(--text-primary)] truncate"
             >
               <AnimatedNumber value={finance.collectedCashMAD} />
               <span className="ms-1 text-[10px] font-bold text-[var(--text-muted)]">
@@ -661,7 +649,7 @@ export const OwnerMobileOverview: React.FC<OwnerMobileOverviewProps> = ({
       </div>
 
       {/* Sleek "صحة القاعة / Santé du club" Health Meter (grid-cols-1, counts only) */}
-      <section className="grid grid-cols-1 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 gap-3">
+      <section className="grid grid-cols-1 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 gap-3">
         <div className="flex items-center gap-3.5">
           {/* SVG Progress Ring */}
           <div className="relative h-[78px] w-[78px] shrink-0">

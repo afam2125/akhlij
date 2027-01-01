@@ -15,6 +15,7 @@ import type { Language, MemberWithSummary, StaffMember } from '@/types/gym';
 import type { Translations } from '@/lib/i18n';
 import { formatMAD, getSportDisplayName } from '@/lib/business-logic';
 import {
+  ApiError,
   createStaffInD1,
   fetchStaffFromD1,
   updateStaffInD1,
@@ -80,13 +81,18 @@ export const OwnerPeopleTab: React.FC<OwnerPeopleTabProps> = ({
       const res = await fetchStaffFromD1(selectedMonth, { includeInactive: true });
       setStaffList(res.staff);
     } catch (err) {
-      setStaffError(
-        err instanceof Error
-          ? err.message
-          : isAr
-            ? 'تعذر تحميل قائمة الطاقم'
-            : 'Impossible de charger l’équipe'
-      );
+      if (err instanceof ApiError && err.status === 404) {
+        setStaffList([]);
+        setStaffError(null);
+      } else {
+        setStaffError(
+          err instanceof Error
+            ? err.message
+            : isAr
+              ? 'تعذر تحميل قائمة الطاقم'
+              : 'Impossible de charger l’équipe'
+        );
+      }
     } finally {
       setStaffLoading(false);
     }
@@ -310,7 +316,7 @@ export const OwnerPeopleTab: React.FC<OwnerPeopleTabProps> = ({
       {segment === 'staff' ? (
         <div className="space-y-3">
           {/* Summary strip for payroll overview */}
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4">
             <div className="min-w-0 text-center">
               <p className="text-[10px] font-bold text-[var(--text-muted)] truncate">
                 {isAr ? 'مجموع الرواتب' : 'Base totale'}

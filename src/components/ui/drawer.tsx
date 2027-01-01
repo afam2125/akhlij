@@ -79,9 +79,9 @@ export const Drawer: React.FC<DrawerProps> = ({
                 exit={slideInitial}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className={cn(
-                  'no-print fixed z-50 flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl outline-none',
-                  'inset-x-0 bottom-0 max-h-[92vh] rounded-t-2xl border-t border-[var(--border-strong)]',
-                  'sm:inset-x-auto sm:inset-y-0 sm:end-0 sm:h-full sm:max-h-screen sm:w-full sm:rounded-none sm:border-t-0 sm:border-s sm:border-[var(--border-strong)]',
+                  'no-print fixed z-50 flex flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)] outline-none',
+                  'inset-x-0 bottom-0 max-h-[92vh] rounded-t-2xl border-t border-[var(--border-line)]',
+                  'sm:inset-x-auto sm:inset-y-0 sm:end-0 sm:h-full sm:max-h-screen sm:w-full sm:rounded-none sm:border-t-0 sm:border-s sm:border-[var(--border-line)]',
                   SIZE_CLASSES[size],
                   className
                 )}

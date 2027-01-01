@@ -349,6 +349,18 @@ export default function App() {
     [rawExpenses, todayDate]
   );
 
+  // Live all-time available caisse balance (excludes demo and soft-voided records)
+  const availableCaisseBalanceMAD = useMemo(() => {
+    const baseFloat = Number.isFinite(openingFloatMAD) && openingFloatMAD >= 0 ? openingFloatMAD : 0;
+    const realCashIn = rawPayments
+      .filter((p) => !p.voidedAt && !p.isDemo && (p.paymentMethod || 'cash') === 'cash')
+      .reduce((sum, p) => sum + Number(p.amountMAD || 0), 0);
+    const realCashOut = rawExpenses
+      .filter((e) => !e.voidedAt && !e.isDemo)
+      .reduce((sum, e) => sum + Number(e.amountMAD || 0), 0);
+    return Math.round((baseFloat + realCashIn - realCashOut + Number.EPSILON) * 100) / 100;
+  }, [openingFloatMAD, rawPayments, rawExpenses]);
+
   const commandResults = useMemo(() => {
     const q = commandQuery.trim().toLowerCase();
     if (!q) return memberSummaries.slice(0, 5);
@@ -617,7 +629,7 @@ export default function App() {
       {/* Slim Collapsible Desktop Sidebar / Mobile Drawer */}
       <aside
         className={cn(
-          'no-print fixed inset-y-0 start-0 z-50 flex flex-col border-e border-[var(--border-line)] bg-[var(--bg-surface)] shadow-2xl lg:shadow-none transition-all duration-200 lg:static lg:translate-x-0',
+          'no-print fixed inset-y-0 start-0 z-50 flex flex-col border-e border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] lg:shadow-none transition-all duration-200 lg:static lg:translate-x-0',
           sidebarCollapsed ? 'lg:w-[78px]' : 'lg:w-[258px]',
           'w-[268px]',
           mobileMenuOpen
@@ -665,7 +677,7 @@ export default function App() {
                 className={cn(
                   'relative w-full min-h-[46px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-bold transition-colors cursor-pointer',
                   active
-                    ? 'text-[var(--accent-volt-ink)]'
+                    ? 'text-[var(--nav-active-ink)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]',
                   sidebarCollapsed && 'lg:justify-center lg:px-2'
                 )}
@@ -674,13 +686,13 @@ export default function App() {
                   <motion.span
                     layoutId="sidebar-active-pill"
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute inset-0 rounded-xl bg-[var(--accent-volt)] shadow-[0_2px_14px_var(--accent-primary-glow)]"
+                    className="absolute inset-0 rounded-xl border border-[var(--nav-active-border)] bg-[var(--nav-active-bg)] shadow-[var(--shadow-card)]"
                   />
                 )}
                 <Icon
                   className={cn(
                     'relative z-10 h-5 w-5 shrink-0',
-                    active ? 'text-[var(--accent-volt-ink)]' : 'text-[var(--text-muted)]'
+                    active ? 'text-[var(--nav-active-ink)]' : 'text-[var(--text-muted)]'
                   )}
                 />
                 <span
@@ -784,7 +796,7 @@ export default function App() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 4 }}
                     transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="fixed top-[74px] inset-x-3 z-[60] max-w-[calc(100vw-1.5rem)] sm:absolute sm:top-full sm:inset-x-0 sm:mt-2 sm:min-w-[340px] sm:max-w-none rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+                    className="fixed top-[74px] inset-x-3 z-[60] max-w-[calc(100vw-1.5rem)] sm:absolute sm:top-full sm:inset-x-0 sm:mt-2 sm:min-w-[340px] sm:max-w-none rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] overflow-hidden"
                   >
                     {commandResults.length === 0 ? (
                       <div className="py-7 px-4 text-center text-sm text-[var(--text-muted)]">
@@ -1150,7 +1162,7 @@ export default function App() {
       <nav
         aria-label="Mobile navigation"
         className={cn(
-          'no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-header)] backdrop-blur-md border-t border-[var(--border-line)] shadow-[0_-6px_24px_rgba(0,0,0,0.3)] grid px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]',
+          'no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--bg-header)] backdrop-blur-md border-t border-[var(--border-line)] shadow-[var(--shadow-card)] grid px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]',
           bottomNavItems.length === 4 ? 'grid-cols-4' : 'grid-cols-5'
         )}
       >
@@ -1164,7 +1176,7 @@ export default function App() {
               className={cn(
                 'min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl py-1 text-xs font-bold transition-colors cursor-pointer',
                 active
-                  ? 'text-[var(--accent-volt)]'
+                  ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               )}
             >
@@ -1172,7 +1184,7 @@ export default function App() {
                 className={cn(
                   'flex h-7 w-12 items-center justify-center rounded-xl transition-colors',
                   active
-                    ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)] shadow-[0_0_12px_var(--accent-primary-glow)]'
+                    ? 'border border-[var(--nav-active-border)] bg-[var(--nav-active-bg)] text-[var(--nav-active-ink)]'
                     : 'bg-transparent'
                 )}
               >
@@ -1272,6 +1284,7 @@ export default function App() {
             }}
             lang={lang}
             t={t}
+            availableBalanceMAD={availableCaisseBalanceMAD}
             initialPrefill={expensePrefill}
             onSaved={() => {
               void refreshFromD1();

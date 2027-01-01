@@ -170,9 +170,9 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
         <button
           type="button"
           onClick={onAddMember}
-          className="flex w-full min-h-[60px] items-center justify-center gap-2.5 rounded-2xl bg-[var(--accent-volt)] px-4 py-3.5 text-[16px] font-black text-[var(--accent-volt-ink)] shadow-[0_6px_22px_var(--accent-primary-glow)] active:scale-[0.99] transition-transform cursor-pointer"
+          className="flex w-full min-h-[58px] items-center justify-center gap-2.5 rounded-2xl border border-[#D4AF37]/55 bg-[#12153B] px-4 py-3.5 text-[16px] font-black text-[#F5DC7F] shadow-[var(--shadow-panel)] hover:bg-[#191d4f] active:scale-[0.99] transition-all cursor-pointer"
         >
-          <UserPlus className="h-5 w-5 shrink-0" strokeWidth={2.6} />
+          <UserPlus className="h-5 w-5 shrink-0" strokeWidth={2.5} />
           <span className="truncate">
             {isAr ? '+ مشترك جديد' : '+ Nouveau membre'}
           </span>
@@ -181,23 +181,23 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
         <button
           type="button"
           onClick={onQuickRenew}
-          className="flex w-full min-h-[56px] items-center justify-center gap-2.5 rounded-2xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] px-4 py-3 text-[15px] font-black text-[var(--accent-emerald)] active:scale-[0.99] transition-transform cursor-pointer"
+          className="flex w-full min-h-[54px] items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 text-[15px] font-black text-[var(--text-primary)] shadow-[var(--shadow-panel)] hover:bg-[var(--bg-surface-2)] active:scale-[0.99] transition-all cursor-pointer"
         >
-          <RefreshCw className="h-5 w-5 shrink-0" strokeWidth={2.4} />
+          <RefreshCw className="h-4.5 w-4.5 shrink-0 text-[#8C6D14] dark:text-[#D4AF37]" strokeWidth={2.4} />
           <span className="truncate">
             {isAr ? '+ دفع / تجديد اشتراك' : '+ Paiement / Renouvellement'}
           </span>
         </button>
       </div>
 
-      {/* Compact Daily Cash Summary Pill */}
+      {/* Compact Daily Cash Summary Card */}
       <button
         type="button"
         onClick={onGoToCaisse}
-        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] px-4 py-3.5 text-start active:scale-[0.995] transition-transform cursor-pointer"
+        className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-4 py-4 text-start active:scale-[0.995] transition-transform cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#8C6D14] dark:text-[#F5DC7F]">
             <Banknote className="h-5 w-5" />
           </span>
           <div className="min-w-0 leading-tight">
@@ -245,44 +245,48 @@ export const GerantTodayTab: React.FC<GerantTodayTabProps> = ({
         </div>
       </button>
 
-      {/* Alert Count Chips */}
-      <div className="grid grid-cols-2 gap-2.5">
+      {/* Alert Count Chips — uniform hairline cards, accent confined to small icon badge */}
+      <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={() => onGoToMembers('expiring')}
-          className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)]/50 px-3.5 py-3 text-start cursor-pointer min-w-0"
+          className="flex items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-4 py-4 text-start cursor-pointer min-w-0 active:scale-[0.98] transition-transform"
         >
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-[var(--accent-amber)] truncate">
+            <p className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
               {isAr ? 'تنتهي قريباً' : 'Expirent bientôt'}
             </p>
-            <p className="mt-0.5 font-num tabular-nums text-[20px] font-black leading-none text-[var(--text-primary)]">
+            <p className="mt-1 font-num tabular-nums text-[22px] font-black leading-none text-[var(--text-primary)]">
               {expiringMembers.length}
             </p>
           </div>
-          <Clock className="h-5 w-5 text-[var(--accent-amber)] shrink-0" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-amber-border)] bg-[var(--accent-amber-soft)] text-[var(--accent-amber)]">
+            <Clock className="h-4.5 w-4.5" />
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => onGoToMembers('uninsured')}
-          className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/50 px-3.5 py-3 text-start cursor-pointer min-w-0"
+          className="flex items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] px-4 py-4 text-start cursor-pointer min-w-0 active:scale-[0.98] transition-transform"
         >
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-[var(--accent-rose)] truncate">
+            <p className="text-[11px] font-bold text-[var(--text-secondary)] truncate">
               {isAr ? 'بدون تأمين' : 'Sans assurance'}
             </p>
-            <p className="mt-0.5 font-num tabular-nums text-[20px] font-black leading-none text-[var(--text-primary)]">
+            <p className="mt-1 font-num tabular-nums text-[22px] font-black leading-none text-[var(--text-primary)]">
               {uninsuredMembers.length}
             </p>
           </div>
-          <ShieldAlert className="h-5 w-5 text-[var(--accent-rose)] shrink-0" />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
+            <ShieldAlert className="h-4.5 w-4.5" />
+          </span>
         </button>
       </div>
 
       {/* Slim Strip: Expiring Soon & Missing Insurance with 1-Tap WhatsApp Reminder */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-line)]">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-[var(--border-line)]">
           <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
             {isAr ? 'تذكيرات سريعة (واتساب)' : 'Rappels rapides (WhatsApp)'}
           </h2>

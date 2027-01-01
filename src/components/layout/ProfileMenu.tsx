@@ -114,7 +114,7 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute top-full mt-2 end-0 z-50 w-[min(272px,calc(100vw-1.5rem))] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 shadow-2xl space-y-1.5"
+            className="absolute top-full mt-2 end-0 z-50 w-[min(272px,calc(100vw-1.5rem))] rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-popover)] space-y-1.5"
           >
             {/* Account Header */}
             <div className="flex items-center gap-2.5 rounded-xl bg-[var(--bg-surface-2)] border border-[var(--border-line)] px-3 py-2.5">

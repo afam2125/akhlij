@@ -175,47 +175,59 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
       : '';
 
   return (
-    <div className="space-y-3.5 w-full max-w-3xl mx-auto">
+    <div className="space-y-4 w-full max-w-3xl mx-auto">
       {/* Collected vs. Expenses Summary */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="min-w-0 rounded-2xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]/45 p-3.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--accent-emerald)]">
-            <ArrowDownLeft className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{isAr ? 'المداخيل' : 'Encaissements'}</span>
+      <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold text-[var(--text-secondary)] truncate">
+              {isAr ? 'المداخيل' : 'Encaissements'}
+            </span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]">
+              <ArrowDownLeft className="h-4 w-4" />
+            </span>
           </div>
-          <p
-            dir="ltr"
-            className="font-num tabular-nums text-[19px] font-black text-[var(--text-primary)] truncate"
-          >
-            {formatMAD(finance.collectedCashMAD)}
-          </p>
-          <p className="text-[10px] font-semibold text-[var(--text-muted)] truncate">
-            {monthLabel}
-          </p>
+          <div>
+            <p
+              dir="ltr"
+              className="font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none text-[var(--text-primary)] truncate"
+            >
+              {formatMAD(finance.collectedCashMAD)}
+            </p>
+            <p className="mt-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate">
+              {monthLabel}
+            </p>
+          </div>
         </div>
 
-        <div className="min-w-0 rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)]/45 p-3.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[var(--accent-rose)]">
-            <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{isAr ? 'المصاريف والرواتب' : 'Charges & Salaires'}</span>
+        <div className="min-w-0 rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-extrabold text-[var(--text-secondary)] truncate">
+              {isAr ? 'المصاريف والرواتب' : 'Charges & Salaires'}
+            </span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] text-[var(--accent-rose)]">
+              <ArrowUpRight className="h-4 w-4" />
+            </span>
           </div>
-          <p
-            dir="ltr"
-            className="font-num tabular-nums text-[19px] font-black text-[var(--text-primary)] truncate"
-          >
-            {formatMAD(totalExpensesOut)}
-          </p>
-          <p className="text-[10px] font-semibold text-[var(--text-muted)] truncate" dir="ltr">
-            {isAr ? 'تشغيل:' : 'Ch.'} {formatMAD(finance.operatingMAD)} ·{' '}
-            {isAr ? 'طاقم:' : 'Éq.'} {formatMAD(finance.staffMAD)}
-          </p>
+          <div>
+            <p
+              dir="ltr"
+              className="font-num tabular-nums text-[19px] sm:text-[22px] font-black leading-none text-[var(--text-primary)] truncate"
+            >
+              {formatMAD(totalExpensesOut)}
+            </p>
+            <p className="mt-1.5 text-[10px] font-semibold text-[var(--text-muted)] truncate" dir="ltr">
+              {isAr ? 'تشغيل:' : 'Ch.'} {formatMAD(finance.operatingMAD)} ·{' '}
+              {isAr ? 'طاقم:' : 'Éq.'} {formatMAD(finance.staffMAD)}
+            </p>
+          </div>
         </div>
       </div>
 
       {/* Embedded Lightweight SVG Charts: Revenue vs Expenses & Net Cashflow Trend */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {/* Chart 1: Revenue vs Expenses Bars */}
-        <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3">
+        <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
               {isAr ? 'المداخيل مقابل المصاريف' : 'Revenus vs Dépenses'}
@@ -272,7 +284,7 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
         </section>
 
         {/* Chart 2: Net Cashflow Trend (SVG Line/Area) */}
-        <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-4 space-y-3">
+        <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-black text-[var(--text-primary)] truncate">
               {isAr ? 'اتجاه صافي السيولة' : 'Tendance trésorerie'}
@@ -348,7 +360,7 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
       </div>
 
       {/* Owner Withdrawals Total & History */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-[var(--border-line)]">
           <div className="flex items-center gap-2 min-w-0">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--accent-cyan-border)] bg-[var(--accent-cyan-soft)] text-[var(--accent-cyan)]">
@@ -400,7 +412,7 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
       </section>
 
       {/* Closeout & Void Counts + Collapsed Audit Logs Accordion */}
-      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] overflow-hidden">
+      <section className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)] overflow-hidden">
         <div className="grid grid-cols-2 divide-x divide-[var(--border-line)]">
           <div className="flex items-center justify-center gap-2 px-3 py-3.5">
             <FileCheck2 className="h-4 w-4 text-[var(--accent-emerald)] shrink-0" />

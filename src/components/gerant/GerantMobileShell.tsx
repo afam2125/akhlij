@@ -211,7 +211,7 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
           aria-modal="true"
           aria-label={isAr ? 'الإعدادات السريعة' : 'Options rapides'}
           className={cn(
-            'absolute inset-y-0 flex w-[272px] max-w-[82vw] flex-col bg-[var(--bg-surface)] shadow-2xl transition-transform duration-200 ease-out',
+            'absolute inset-y-0 flex w-[272px] max-w-[82vw] flex-col bg-[var(--bg-surface)] shadow-[var(--shadow-popover)] transition-transform duration-200 ease-out',
             isAr
               ? 'right-0 border-l border-[var(--border-line)]'
               : 'left-0 border-r border-[var(--border-line)]',
@@ -453,20 +453,20 @@ export const GerantMobileShell: React.FC<GerantMobileShellProps> = ({
                 className={cn(
                   'relative flex flex-col items-center justify-center gap-1 px-2 transition-colors cursor-pointer min-w-0',
                   active
-                    ? 'text-[var(--accent-volt)]'
+                    ? 'text-[#12153B] dark:text-[#F5DC7F]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
                 )}
               >
                 {active && (
                   <span
-                    className="absolute top-0 inset-x-6 h-[3px] rounded-b-full bg-[var(--accent-volt)]"
+                    className="absolute top-0 inset-x-6 h-[3px] rounded-b-full bg-[#D4AF37]"
                     aria-hidden="true"
                   />
                 )}
                 <span
                   className={cn(
                     'flex h-8 w-12 items-center justify-center rounded-full transition-colors',
-                    active && 'bg-[var(--accent-volt)]/14'
+                    active && 'bg-[#D4AF37]/16'
                   )}
                 >
                   <Icon

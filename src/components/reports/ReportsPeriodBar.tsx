@@ -305,7 +305,7 @@ export const ReportsPeriodBar: React.FC<ReportsPeriodBarProps> = ({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.98 }}
                       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute top-full mt-2 start-0 z-40 w-[min(280px,calc(100vw-2.5rem))] sm:w-[268px] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 shadow-2xl space-y-2.5"
+                      className="absolute top-full mt-2 start-0 z-40 w-[min(280px,calc(100vw-2.5rem))] sm:w-[268px] rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-popover)] space-y-2.5"
                     >
                       <div className="flex items-center justify-between px-1">
                         <button
@@ -392,7 +392,7 @@ export const ReportsPeriodBar: React.FC<ReportsPeriodBarProps> = ({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.98 }}
                       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute top-full mt-2 end-0 z-40 w-[min(284px,calc(100vw-2rem))] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2.5 shadow-2xl space-y-2"
+                      className="absolute top-full mt-2 end-0 z-40 w-[min(284px,calc(100vw-2rem))] rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-2.5 shadow-[var(--shadow-popover)] space-y-2"
                     >
                       {/* Custom Date Range toggle & inline picker */}
                       <div className="space-y-2">

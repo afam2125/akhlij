@@ -186,6 +186,18 @@ export class D1UnauthorizedError extends Error {
   }
 }
 
+export class ApiError extends Error {
+  status: number;
+  availableBalance?: number;
+
+  constructor(message: string, status: number, availableBalance?: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.availableBalance = availableBalance;
+  }
+}
+
 export function getSavedLanguage(): Language {
   try {
     return window.localStorage.getItem(LANG_STORAGE_KEY) === 'fr' ? 'fr' : 'ar';
@@ -251,7 +263,12 @@ async function apiRequest<T = Record<string, unknown>>(
     const errMsg =
       (parsed && typeof parsed.error === 'string' && parsed.error) ||
       `HTTP ${res.status}${rawText ? `: ${rawText.slice(0, 120)}` : ''}`;
-    throw new Error(errMsg);
+    const rawAvail =
+      parsed && typeof parsed.availableBalance !== 'undefined'
+        ? Number(parsed.availableBalance)
+        : NaN;
+    const availableBalance = Number.isFinite(rawAvail) ? rawAvail : undefined;
+    throw new ApiError(errMsg, res.status, availableBalance);
   }
 
   return parsed as T;

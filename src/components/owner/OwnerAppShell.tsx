@@ -188,10 +188,10 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
                   type="button"
                   onClick={() => setActiveTab(id)}
                   className={cn(
-                    'flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
+                    'flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-colors cursor-pointer',
                     active
-                      ? 'bg-[var(--accent-volt)] text-[var(--accent-volt-ink)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                      ? 'border border-[#D4AF37]/50 bg-[#12153B] text-[#F5DC7F]'
+                      : 'border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
                   )}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={active ? 2.6 : 2} />
@@ -583,21 +583,21 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
                 className={cn(
                   'relative flex flex-col items-center justify-center gap-1 px-2 transition-colors cursor-pointer min-w-0',
                   active
-                    ? 'text-[var(--accent-volt)]'
+                    ? 'text-[#12153B] dark:text-[#F5DC7F]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
                 )}
               >
                 {/* Subtle top active indicator */}
                 {active && (
                   <span
-                    className="absolute top-0 inset-x-6 h-[3px] rounded-b-full bg-[var(--accent-volt)]"
+                    className="absolute top-0 inset-x-6 h-[3px] rounded-b-full bg-[#D4AF37]"
                     aria-hidden="true"
                   />
                 )}
                 <span
                   className={cn(
                     'flex h-8 w-12 items-center justify-center rounded-full transition-colors',
-                    active && 'bg-[var(--accent-volt)]/14'
+                    active && 'bg-[#D4AF37]/16'
                   )}
                 >
                   <Icon
