@@ -10,6 +10,7 @@ import type {
   PlanDuration,
   SportPlan,
 } from '@/types/gym';
+import { GYM_CONTACT, GYM_NAMES } from '@/config/gym';
 
 export const DURATION_ORDER: PlanDuration[] = [
   'monthly',
@@ -420,7 +421,7 @@ export function buildWhatsAppReminderMessage(
   const firstName = fullName.trim().split(/\s+/)[0] || fullName;
   const sportLabel = sportName && sportName !== '—' ? sportName : '';
   const targetLang = gymSettings?.whatsapp_lang || lang;
-  const gymPhone = (gymSettings?.phone || '').trim() || '+212 658 426 695';
+  const gymPhone = (gymSettings?.phone || '').trim() || GYM_CONTACT.whatsappDisplay;
   const footerNote = (gymSettings?.footer_note || '').trim();
 
   const buildSingle = (l: Language): string => {
@@ -438,10 +439,10 @@ export function buildWhatsAppReminderMessage(
             : daysRemaining === 1
               ? 'demain'
               : `dans ${daysRemaining} jours`;
-        return `Bonjour ${firstName},\n\nPetit rappel de la Salle de sport Akhlij : votre abonnement${sportText} arrive à échéance ${when} (${endDate ?? ''}).\n\nPassez à l’accueil pour le renouveler !${suffix}`;
+        return `Bonjour ${firstName},\n\nPetit rappel de la ${GYM_NAMES.fr} : votre abonnement${sportText} arrive à échéance ${when} (${endDate ?? ''}).\n\nPassez à l’accueil pour le renouveler !${suffix}`;
       }
       const dateInfo = endDate ? ` le ${endDate}` : '';
-      return `Bonjour ${firstName},\n\nVotre abonnement${sportText} à la Salle de sport Akhlij a expiré${dateInfo}.\n\nPassez quand vous voulez pour renouveler et continuer vos séances !${suffix}`;
+      return `Bonjour ${firstName},\n\nVotre abonnement${sportText} à la ${GYM_NAMES.fr} a expiré${dateInfo}.\n\nPassez quand vous voulez pour renouveler et continuer vos séances !${suffix}`;
     }
 
     const sportText = sportLabel ? ` (${sportLabel})` : '';
@@ -452,10 +453,10 @@ export function buildWhatsAppReminderMessage(
           : daysRemaining === 1
             ? 'غدا'
             : `بعد ${daysRemaining} أيام`;
-      return `السلام عليكم ${firstName}،\n\nتذكير ودي من\nSalle de sport Akhlij\nالاشتراك ديالك${sportText} غادي يسالي ${dayPhrase} (${endDate ?? ''}).\n\nمرحبا بك في أي وقت باش تجدد الاشتراك!${suffix}`;
+      return `السلام عليكم ${firstName}،\n\nتذكير ودي من\n${GYM_NAMES.fr}\nالاشتراك ديالك${sportText} غادي يسالي ${dayPhrase} (${endDate ?? ''}).\n\nمرحبا بك في أي وقت باش تجدد الاشتراك!${suffix}`;
     }
     const dateInfo = endDate ? ` نهار ${endDate}` : '';
-    return `السلام عليكم ${firstName}،\n\nكنخبروك بلي الاشتراك ديالك${sportText} في\nSalle de sport Akhlij\nسالا${dateInfo}.\n\nمرحبا بك ديما ترجع وتجدد الاشتراك ديالك فالقاعة!${suffix}`;
+    return `السلام عليكم ${firstName}،\n\nكنخبروك بلي الاشتراك ديالك${sportText} في\n${GYM_NAMES.fr}\nسالا${dateInfo}.\n\nمرحبا بك ديما ترجع وتجدد الاشتراك ديالك فالقاعة!${suffix}`;
   };
 
   return targetLang === 'both'

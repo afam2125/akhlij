@@ -61,6 +61,45 @@ function cleanupReceiptPrintMode() {
   if (styleEl) styleEl.remove();
 }
 
+async function waitForReceiptImages(container: Element | null): Promise<void> {
+  if (!container) return;
+  const imgs = Array.from(container.querySelectorAll('img'));
+  if (imgs.length === 0) return;
+
+  const waitOne = async (img: HTMLImageElement): Promise<void> => {
+    if (!img.complete) {
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 2500);
+        img.addEventListener(
+          'load',
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+        img.addEventListener(
+          'error',
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+          { once: true }
+        );
+      });
+    }
+    if (typeof img.decode === 'function') {
+      try {
+        await img.decode();
+      } catch {
+        // Ignore decode rejection (e.g., broken/offline cache edge case)
+      }
+    }
+  };
+
+  await Promise.all(imgs.map(waitOne));
+}
+
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   open,
   onOpenChange,
@@ -156,7 +195,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     setPreviewTab('ticket');
   };
 
-  const triggerIsolatedPrint = (targetSize: ReceiptPaperSize) => {
+  const triggerIsolatedPrint = async (targetSize: ReceiptPaperSize) => {
     setPrintSize(targetSize);
     if (targetSize === '80mm' || targetSize === '58mm') {
       setLastThermalSize(targetSize);
@@ -178,12 +217,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     document.body.dataset.printingReceipt = '1';
     document.body.dataset.receiptSize = targetSize;
 
-    // Wait two frames so portal updates to targetSize and @page rule applies before print snapshot
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        window.print();
-      });
-    });
+    // Wait two frames so portal mounts/updates targetSize, then await crest image load/decode
+    await new Promise<void>((resolve) =>
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+    );
+    const portalEl = document.querySelector('.receipt-print-portal');
+    await waitForReceiptImages(portalEl);
+    window.print();
   };
 
   const handleCopy = async () => {
@@ -492,7 +532,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               <Button
                 type="button"
                 className="h-11 rounded-xl font-extrabold text-xs sm:text-sm"
-                onClick={() => triggerIsolatedPrint(activeThermalSize)}
+                onClick={() => void triggerIsolatedPrint(activeThermalSize)}
               >
                 <Printer className="h-4 w-4 shrink-0" />
                 <span>
@@ -506,7 +546,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 type="button"
                 variant="outline"
                 className="h-11 rounded-xl font-bold text-xs sm:text-sm"
-                onClick={() => triggerIsolatedPrint('a4')}
+                onClick={() => void triggerIsolatedPrint('a4')}
               >
                 <FileText className="h-4 w-4 shrink-0" />
                 <span>{isModalAr ? 'طباعة / PDF' : 'Imprimer / PDF'}</span>

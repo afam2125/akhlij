@@ -3,12 +3,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { ReceiptData } from '@/lib/receipt-text';
 import { isolateLTR } from '@/lib/receipt-text';
 import { formatMoroccanPhoneForWhatsApp } from '@/lib/business-logic';
-import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
+import { GYM_CONTACT, GYM_NAMES, LOGO_SRC } from '@/config/gym';
 import { cn } from '@/lib/utils';
-
-const DEFAULT_GYM_WA_DIGITS = '212658426695';
-const GYM_INSTAGRAM_URL = 'https://instagram.com/Akhlij_ourika_Gym';
-const GYM_INSTAGRAM_HANDLE = '@Akhlij_ourika_Gym';
 
 export type ReceiptPaperSize = '80mm' | '58mm' | 'a4';
 
@@ -49,9 +45,10 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
   const isolatedRef = isolateLTR(cleanRef);
   const cleanInsurance = stripIsolates(data.insuranceText);
   const waDigits =
-    formatMoroccanPhoneForWhatsApp(data.gymPhone || '') || DEFAULT_GYM_WA_DIGITS;
+    formatMoroccanPhoneForWhatsApp(data.gymPhone || '') || GYM_CONTACT.whatsappDigits;
   const waQrUrl = `https://wa.me/${waDigits}`;
   const qrSize = is58 ? 50 : isA4 ? 76 : 60;
+  const logoSize = is58 ? 48 : isA4 ? 72 : 64;
 
   return (
     <article
@@ -99,11 +96,21 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
         )}
       >
         <div className="flex flex-col items-center justify-center gap-1.5">
-          <AkhlijLogo
-            variant="mono"
-            size={is58 ? 48 : isA4 ? 72 : 64}
-            className="thermal-crest-wrap text-black border-black/30 rounded-lg"
-          />
+          <div
+            style={{ width: logoSize, height: logoSize }}
+            className="thermal-crest-wrap shrink-0 overflow-hidden rounded-lg border border-black/25 bg-white"
+          >
+            <img
+              src={LOGO_SRC}
+              alt={GYM_NAMES.fr}
+              width={logoSize}
+              height={logoSize}
+              loading="eager"
+              decoding="sync"
+              referrerPolicy="no-referrer"
+              className="thermal-crest-logo h-full w-full object-contain"
+            />
+          </div>
           <h2
             dir="ltr"
             className={cn(
@@ -382,14 +389,14 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
                 is58 ? 'text-[6px]' : isA4 ? 'text-[9px]' : 'text-[7px]'
               )}
             >
-              {data.gymPhone || '+212 658 426 695'}
+              {data.gymPhone || GYM_CONTACT.whatsappDisplay}
             </span>
           </div>
 
           <div className="flex flex-col items-center gap-1">
             <div className="border border-black bg-white p-1">
               <QRCodeSVG
-                value={GYM_INSTAGRAM_URL}
+                value={GYM_CONTACT.instagramUrl}
                 size={qrSize}
                 level="M"
                 fgColor="#000000"
@@ -410,7 +417,7 @@ export const ThermalReceiptPaper: React.FC<ThermalReceiptPaperProps> = ({
                 is58 ? 'text-[6px]' : isA4 ? 'text-[9px]' : 'text-[7px]'
               )}
             >
-              {GYM_INSTAGRAM_HANDLE}
+              {GYM_CONTACT.instagramHandle}
             </span>
           </div>
         </div>

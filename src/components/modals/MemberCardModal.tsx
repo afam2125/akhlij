@@ -16,6 +16,7 @@ import {
   isPlausiblePhone,
 } from '@/lib/business-logic';
 import { useGymSettings } from '@/lib/gym-settings';
+import { GYM_COLORS, GYM_CONTACT, GYM_NAMES, LOGO_SRC } from '@/config/gym';
 import {
   detectSportPackKind,
   type SportPackKind,
@@ -96,13 +97,13 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
     : 'musculation';
   const packBadgeText = PACK_BADGE_LABELS[packKind][lang];
   const expiryText = formatDisplayDate(member.latestPayment?.endDate, lang);
-  const gymPhone = (gymSettings.phone || '').trim() || '+212 658 426 695';
+  const gymPhone = (gymSettings.phone || '').trim() || GYM_CONTACT.whatsappDisplay;
 
   const buildShareCardText = (): string => {
     if (isAr) {
       return [
-        'بطاقة العضوية — Salle de sport Akhlij',
-        'قاعة الرياضة أخليج',
+        `بطاقة العضوية — ${GYM_NAMES.fr}`,
+        GYM_NAMES.ar,
         '',
         `• المشترك: ${member.fullName}`,
         `• رمز العضو: ${member.memberCode}`,
@@ -113,8 +114,8 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       ].join('\n');
     }
     return [
-      'Carte Membre — Salle de sport Akhlij',
-      'قاعة الرياضة أخليج',
+      `Carte Membre — ${GYM_NAMES.fr}`,
+      GYM_NAMES.ar,
       '',
       `• Membre : ${member.fullName}`,
       `• Code : ${member.memberCode}`,
@@ -161,7 +162,7 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       ctx.clip();
 
       const bgGrad = ctx.createLinearGradient(0, 0, width, height);
-      bgGrad.addColorStop(0, '#12153B');
+      bgGrad.addColorStop(0, GYM_COLORS.navy);
       bgGrad.addColorStop(0.55, '#171B4D');
       bgGrad.addColorStop(1, '#0B0E28');
       ctx.fillStyle = bgGrad;
@@ -174,10 +175,10 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
-      // Faint /akhlij-logo.png watermark
+      // Faint crest watermark
       let crestImg: HTMLImageElement | null = null;
       try {
-        crestImg = await loadImage('/akhlij-logo.png');
+        crestImg = await loadImage(LOGO_SRC);
         ctx.save();
         ctx.globalAlpha = 0.11;
         ctx.drawImage(crestImg, width * 0.5 - 230, height * 0.5 - 230, 460, 460);
@@ -220,11 +221,11 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       ctx.font = '900 38px Inter, Arial, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText('Salle de sport Akhlij', 172, 54);
+      ctx.fillText(GYM_NAMES.fr, 172, 54);
 
-      ctx.fillStyle = '#D4AF37';
+      ctx.fillStyle = GYM_COLORS.gold;
       ctx.font = '700 24px Cairo, Arial, sans-serif';
-      ctx.fillText('قاعة الرياضة أخليج', 172, 102);
+      ctx.fillText(GYM_NAMES.ar, 172, 102);
 
       // Member code pill top-right
       const codeText = member.memberCode;
@@ -286,7 +287,7 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
       // Bottom footer contact line
       ctx.fillStyle = 'rgba(212, 175, 55, 0.78)';
       ctx.font = '600 20px Inter, Arial, sans-serif';
-      ctx.fillText(`WhatsApp: ${gymPhone}  ·  @Akhlij_ourika_Gym`, 60, 566);
+      ctx.fillText(`WhatsApp: ${gymPhone}  ·  ${GYM_CONTACT.instagramHandle}`, 60, 566);
 
       // Serialize live QRCodeSVG onto Canvas (right side)
       const svgEl = qrContainerRef.current?.querySelector('svg');
@@ -364,11 +365,12 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
               className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#D4AF37]/20 blur-2xl"
             />
 
-            {/* Faint /akhlij-logo.png Crest Watermark */}
+            {/* Faint Crest Watermark */}
             <img
-              src="/akhlij-logo.png"
+              src={LOGO_SRC}
               alt=""
               aria-hidden="true"
+              loading="eager"
               referrerPolicy="no-referrer"
               className="pointer-events-none absolute inset-0 m-auto h-40 w-40 object-contain opacity-[0.12] select-none"
             />
@@ -378,18 +380,19 @@ export const MemberCardModal: React.FC<MemberCardModalProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <span className="h-7 w-7 shrink-0 overflow-hidden rounded-lg border border-[#D4AF37]/80 bg-[#12153B]">
                   <img
-                    src="/akhlij-logo.png"
-                    alt="Salle de sport Akhlij"
+                    src={LOGO_SRC}
+                    alt={GYM_NAMES.fr}
+                    loading="eager"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-contain"
                   />
                 </span>
                 <div className="leading-tight min-w-0">
                   <p dir="ltr" className="text-[11px] font-black text-white truncate">
-                    Salle de sport Akhlij
+                    {GYM_NAMES.fr}
                   </p>
                   <p dir="rtl" className="text-[9px] font-bold text-[#D4AF37] truncate">
-                    قاعة الرياضة أخليج
+                    {GYM_NAMES.ar}
                   </p>
                 </div>
               </div>

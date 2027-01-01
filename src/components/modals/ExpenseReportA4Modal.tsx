@@ -8,6 +8,7 @@ import {
   getExpenseBucketMeta,
   type ExpenseBucket,
 } from '@/lib/expense-buckets';
+import { GYM_NAMES, LOGO_SRC } from '@/config/gym';
 import {
   Dialog,
   DialogContent,
@@ -71,15 +72,26 @@ export const ExpenseReportA4Modal: React.FC<ExpenseReportA4ModalProps> = ({
         <div className="print-only-portal print-receipt-a4 rounded-2xl border border-slate-200 bg-white text-slate-900 p-5 sm:p-8 space-y-6 text-sm">
           {/* Report Header */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-300 pb-4">
-            <div>
-              <h2 className="text-xl font-extrabold text-slate-900">
-                {isAr ? 'قاعة الرياضة أخليج' : 'Salle de sport Akhlij'}
-              </h2>
-              <p className="text-xs font-semibold text-slate-500 mt-0.5">
-                {isAr
-                  ? 'تقرير فصل مصاريف التسيير، رواتب الطاقم، وسحوبات المالك'
-                  : 'Ventilation des charges, salaires/avances et retraits propriétaire'}
-              </p>
+            <div className="flex items-center gap-3">
+              <img
+                src={LOGO_SRC}
+                alt={GYM_NAMES.fr}
+                width={48}
+                height={48}
+                loading="eager"
+                referrerPolicy="no-referrer"
+                className="thermal-crest-logo h-12 w-12 rounded-lg border border-slate-300 object-contain bg-white shrink-0"
+              />
+              <div>
+                <h2 className="text-xl font-extrabold text-slate-900">
+                  {isAr ? GYM_NAMES.ar : GYM_NAMES.fr}
+                </h2>
+                <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                  {isAr
+                    ? 'تقرير فصل مصاريف التسيير، رواتب الطاقم، وسحوبات المالك'
+                    : 'Ventilation des charges, salaires/avances et retraits propriétaire'}
+                </p>
+              </div>
             </div>
             <div className="text-end space-y-0.5 font-num tabular-nums text-xs text-slate-600">
               <p className="font-bold text-slate-900">{periodLabel}</p>

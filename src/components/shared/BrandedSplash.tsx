@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { GYM_NAMES, LOGO_SRC } from '@/config/gym';
 import { cn } from '@/lib/utils';
 
 const SPLASH_SESSION_KEY = 'akhlij_splash_seen';
@@ -46,7 +47,7 @@ export const BrandedSplash: React.FC = () => {
   return (
     <div
       role="status"
-      aria-label="Salle de sport Akhlij"
+      aria-label={GYM_NAMES.fr}
       onClick={() => setPhase('hidden')}
       className={cn(
         'no-print fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0B0E14] px-6 select-none cursor-pointer transition-opacity duration-200',
@@ -60,8 +61,9 @@ export const BrandedSplash: React.FC = () => {
         />
         <div className="relative h-32 w-32 sm:h-36 sm:w-36 rounded-3xl border-2 border-[#D4AF37]/70 bg-[#12153B] p-1.5 shadow-[0_0_48px_rgba(212,175,55,0.28)] overflow-hidden">
           <img
-            src="/akhlij-logo.png"
-            alt="Salle de sport Akhlij"
+            src={LOGO_SRC}
+            alt={GYM_NAMES.fr}
+            loading="eager"
             referrerPolicy="no-referrer"
             className="h-full w-full rounded-2xl object-contain"
           />
@@ -71,13 +73,13 @@ export const BrandedSplash: React.FC = () => {
             dir="ltr"
             className="text-lg font-black tracking-tight text-white"
           >
-            Salle de sport Akhlij
+            {GYM_NAMES.fr}
           </p>
           <p
             dir="rtl"
             className="text-sm font-extrabold text-[#D4AF37]"
           >
-            قاعة الرياضة أخليج
+            {GYM_NAMES.ar}
           </p>
         </div>
       </div>

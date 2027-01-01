@@ -5,6 +5,7 @@ import {
   getSportDisplayName,
   todayISO,
 } from './business-logic';
+import { GYM_NAMES } from '@/config/gym';
 
 const LRI = '\u2066';
 const PDI = '\u2069';
@@ -153,7 +154,7 @@ export function buildReceiptData(
     lang,
     isVoided,
     memberName,
-    gymName: 'Salle de sport Akhlij',
+    gymName: GYM_NAMES.fr,
     refCode,
     txDate,
     serviceLabel,

@@ -9,6 +9,7 @@ import {
 import type { Language } from '@/types/gym';
 import type { ThemeMode } from '@/hooks/useTheme';
 import { AkhlijLogo } from '@/components/shared/AkhlijLogo';
+import { GYM_NAMES } from '@/config/gym';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -149,7 +150,7 @@ export const LoginHub: React.FC<LoginHubProps> = ({
                   isDark ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
                 )}
               >
-                Salle de sport Akhlij
+                {GYM_NAMES.fr}
               </h1>
               <p
                 dir="rtl"
@@ -158,7 +159,7 @@ export const LoginHub: React.FC<LoginHubProps> = ({
                   isDark ? 'text-[#10B981]' : 'text-[#059669]'
                 )}
               >
-                قاعة الرياضة أخليج
+                {GYM_NAMES.ar}
               </p>
               <p
                 className={cn(
