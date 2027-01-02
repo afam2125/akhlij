@@ -49,6 +49,7 @@ interface OwnerAppShellProps {
   demoCounts: DemoCounts;
   loadError: string | null;
   refreshing: boolean;
+  initialLoading?: boolean;
   onRefresh: () => void;
   isOffline: boolean;
 }
@@ -67,6 +68,7 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
   demoCounts,
   loadError,
   refreshing,
+  initialLoading = false,
   onRefresh,
   isOffline,
 }) => {
@@ -543,6 +545,7 @@ export const OwnerAppShell: React.FC<OwnerAppShellProps> = ({
             expenses={expenses}
             lang={lang}
             t={t}
+            loading={initialLoading}
           />
         )}
 

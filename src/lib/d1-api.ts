@@ -149,12 +149,128 @@ function numericIdFromCloudId(cloudId: string, prefix: string, fallbackIndex: nu
 }
 
 const ACCESS_KEY_STORAGE_KEY = 'akhlij_access_key';
+const ROLE_CACHE_KEY = 'akhlij_cached_role';
+const STATE_CACHE_KEY = 'akhlij_cached_state_v1';
+
+export const READ_TIMEOUT_MS = 2800;
+export const WRITE_TIMEOUT_MS = 8000;
 
 export function getSavedAccessKey(): string {
   try {
     return (window.localStorage.getItem(ACCESS_KEY_STORAGE_KEY) || '').trim();
   } catch {
     return '';
+  }
+}
+
+export function getCachedRole(): UserRole | null {
+  try {
+    const val = window.localStorage.getItem(ROLE_CACHE_KEY);
+    return val === 'owner' || val === 'gerant' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedRole(role: UserRole): void {
+  try {
+    window.localStorage.setItem(ROLE_CACHE_KEY, role);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getCachedGymState(): D1GymState | null {
+  try {
+    const raw = window.localStorage.getItem(STATE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<D1GymState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      sportsPlans:
+        Array.isArray(parsed.sportsPlans) && parsed.sportsPlans.length > 0
+          ? parsed.sportsPlans
+          : DEFAULT_SPORTS_PLANS,
+      members: Array.isArray(parsed.members) ? parsed.members : [],
+      payments: Array.isArray(parsed.payments) ? parsed.payments : [],
+      checkins: Array.isArray(parsed.checkins) ? parsed.checkins : [],
+      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
+      cashCloseouts: Array.isArray(parsed.cashCloseouts) ? parsed.cashCloseouts : [],
+      openingFloatMAD:
+        typeof parsed.openingFloatMAD === 'number' && Number.isFinite(parsed.openingFloatMAD)
+          ? Math.max(0, parsed.openingFloatMAD)
+          : 0,
+      demoCounts: parsed.demoCounts ?? {
+        members: 0,
+        payments: 0,
+        expenses: 0,
+        checkins: 0,
+        closeouts: 0,
+        total: 0,
+      },
+      loadedAt: typeof parsed.loadedAt === 'string' ? parsed.loadedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedGymState(state: D1GymState): void {
+  try {
+    // Strip heavy base64 avatars before caching to avoid blowing localStorage quota
+    const compact: D1GymState = {
+      ...state,
+      members: state.members.map((m) =>
+        m.photoBase64 ? { ...m, photoBase64: undefined } : m
+      ),
+    };
+    window.localStorage.setItem(STATE_CACHE_KEY, JSON.stringify(compact));
+  } catch {
+    // ignore storage quota errors on mobile browsers
+  }
+}
+
+export function clearCachedGymState(): void {
+  try {
+    window.localStorage.removeItem(ROLE_CACHE_KEY);
+    window.localStorage.removeItem(STATE_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const externalSignal = options?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      window.clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('Connexion lente (délai dépassé)');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -237,13 +353,19 @@ async function apiRequest<T = Record<string, unknown>>(
     ...(accessKey ? { 'x-access-key': accessKey } : {}),
   };
 
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      ...headers,
-      ...(options?.headers as Record<string, string> | undefined),
+  const method = (options?.method || 'GET').toUpperCase();
+  const timeoutMs = method === 'GET' || method === 'HEAD' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  const res = await fetchWithTimeout(
+    url,
+    {
+      ...options,
+      headers: {
+        ...headers,
+        ...(options?.headers as Record<string, string> | undefined),
+      },
     },
-  });
+    timeoutMs
+  );
 
   const rawText = await res.text();
   let parsed: Record<string, unknown> | null = null;
@@ -279,14 +401,18 @@ export async function fetchCurrentUser(keyOverride?: string): Promise<{
   role: 'owner' | 'gerant';
 }> {
   const accessKey = keyOverride !== undefined ? keyOverride.trim() : getSavedAccessKey();
-  const res = await fetch('/api/me', {
-    method: 'GET',
-    cache: 'no-store',
-    headers: {
-      Accept: 'application/json',
-      ...(accessKey ? { 'x-access-key': accessKey } : {}),
+  const res = await fetchWithTimeout(
+    '/api/me',
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json',
+        ...(accessKey ? { 'x-access-key': accessKey } : {}),
+      },
     },
-  });
+    READ_TIMEOUT_MS
+  );
 
   if (res.status === 401) {
     throw new D1UnauthorizedError('Invalid or missing access key');
@@ -296,9 +422,9 @@ export async function fetchCurrentUser(keyOverride?: string): Promise<{
   }
 
   const data = (await res.json()) as { role?: unknown };
-  return {
-    role: data.role === 'owner' ? 'owner' : 'gerant',
-  };
+  const role: 'owner' | 'gerant' = data.role === 'owner' ? 'owner' : 'gerant';
+  saveCachedRole(role);
+  return { role };
 }
 
 /** Fetch live gym state from server (`GET /api/sync`). */
@@ -537,7 +663,7 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
           cashCloseouts.filter((c) => c.isDemo).length,
       };
 
-  return {
+  const snapshot: D1GymState = {
     sportsPlans,
     members: rawMembers,
     payments,
@@ -548,6 +674,8 @@ export async function fetchAllFromD1(): Promise<D1GymState> {
     demoCounts: computedDemoCounts,
     loadedAt: new Date().toISOString(),
   };
+  saveCachedGymState(snapshot);
+  return snapshot;
 }
 
 export async function saveCloseoutToD1(closeout: CashCloseout): Promise<CashCloseout & { id: number }> {

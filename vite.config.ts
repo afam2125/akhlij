@@ -18,7 +18,7 @@ export default defineConfig(() => {
           name: 'Salle de sport Akhlij',
           short_name: 'Akhlij Gym',
           description: 'Offline-first gym membership, QR check-in, and payment management app for Douar Akhlij, Ourika 42450.',
-          theme_color: '#12153B',
+          theme_color: '#F7F6F2',
           background_color: '#F7F6F2',
           display: 'standalone',
           start_url: '/',
@@ -51,7 +51,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          cacheId: 'akhlij-gym-v10',
+          cacheId: 'akhlij-gym-v11',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,

@@ -34,6 +34,7 @@ import {
 import { Drawer } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { AnimatedNumber } from '@/components/shared/AnimatedNumber';
+import { OwnerKpiSkeletonGrid } from '@/components/shared/AkhlijSkeleton';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_GYM_SCOPE_ID = 'salle-akhlij';
@@ -47,6 +48,7 @@ interface OwnerTodayTabProps {
   expenses: Expense[];
   lang: Language;
   t: Translations;
+  loading?: boolean;
 }
 
 export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
@@ -56,6 +58,7 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
   expenses,
   lang,
   t,
+  loading = false,
 }) => {
   const isAr = lang === 'ar';
   const currencyLabel = t.common.currency;
@@ -291,6 +294,10 @@ export const OwnerTodayTab: React.FC<OwnerTodayTabProps> = ({
       totalValue: finance.collectedCashMAD,
     };
   }, [activeKpi, isAr, finance, stats, monthLabel, monthPayments.length, goalMAD]);
+
+  if (loading) {
+    return <OwnerKpiSkeletonGrid />;
+  }
 
   return (
     <div className="space-y-4 w-full max-w-2xl mx-auto">

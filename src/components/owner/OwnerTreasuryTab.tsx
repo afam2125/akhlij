@@ -36,6 +36,7 @@ import {
   shiftMonthKey,
 } from '@/lib/owner-utils';
 import { cn } from '@/lib/utils';
+import { AuditSkeletonRows } from '@/components/shared/AkhlijSkeleton';
 
 interface OwnerTreasuryTabProps {
   selectedMonth: string;
@@ -471,9 +472,7 @@ export const OwnerTreasuryTab: React.FC<OwnerTreasuryTabProps> = ({
         {auditOpen && (
           <div className="border-t border-[var(--border-line)] divide-y divide-[var(--border-line)]">
             {auditLoading ? (
-              <p className="px-4 py-4 text-center text-xs font-semibold text-[var(--text-muted)]">
-                {isAr ? 'جاري التحميل...' : 'Chargement...'}
-              </p>
+              <AuditSkeletonRows count={3} />
             ) : monthAuditLogs.length === 0 ? (
               <p className="px-4 py-4 text-center text-xs font-semibold text-[var(--text-muted)]">
                 {isAr

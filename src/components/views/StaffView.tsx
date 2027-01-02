@@ -22,6 +22,7 @@ import {
   updateStaffInD1,
 } from '@/lib/d1-api';
 import { Card, CardContent } from '@/components/ui/card';
+import { StaffSkeletonCards } from '@/components/shared/AkhlijSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -437,9 +438,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
           </Button>
         </Card>
       ) : loading && staffList.length === 0 ? (
-        <Card className="p-10 text-center text-sm font-semibold text-[var(--text-muted)]">
-          {isAr ? 'جاري التحميل...' : 'Chargement...'}
-        </Card>
+        <StaffSkeletonCards count={3} />
       ) : staffList.length === 0 ? (
         <Card className="flex flex-col items-center justify-center py-14 px-6 text-center gap-3.5">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface-2)] text-[var(--accent-cyan)]">

@@ -3,7 +3,7 @@
   "name": "Salle de sport Akhlij",
   "short_name": "Akhlij Gym",
   "description": "Offline-first gym membership, QR check-in, and payment management app for Douar Akhlij, Ourika 42450.",
-  "theme_color": "#12153B",
+  "theme_color": "#F7F6F2",
   "background_color": "#F7F6F2",
   "display": "standalone",
   "start_url": "/",

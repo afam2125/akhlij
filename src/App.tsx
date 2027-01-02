@@ -50,10 +50,15 @@ import {
   DEFAULT_SPORTS_PLANS,
   D1UnauthorizedError,
   clearAccessKey,
+  clearCachedGymState,
   fetchAllFromD1,
   fetchCurrentUser,
+  getCachedGymState,
+  getCachedRole,
+  getSavedAccessKey,
   getSavedLanguage,
   saveAccessKey,
+  saveCachedRole,
   saveCheckInWithGuardToD1,
   saveLanguage,
 } from '@/lib/d1-api';
@@ -108,36 +113,54 @@ export default function App() {
   const [gymSettingsOpen, setGymSettingsOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Live Cloudflare D1 state (single source of truth)
-  const [sportsPlans, setSportsPlans] = useState<SportPlan[]>(DEFAULT_SPORTS_PLANS);
-  const [rawMembers, setRawMembers] = useState<Member[]>([]);
-  const [rawPayments, setRawPayments] = useState<Payment[]>([]);
-  const [rawCheckins, setRawCheckins] = useState<CheckIn[]>([]);
-  const [rawExpenses, setRawExpenses] = useState<Expense[]>([]);
-  const [rawCashCloseouts, setRawCashCloseouts] = useState<CashCloseout[]>([]);
-  const [openingFloatMAD, setOpeningFloatMAD] = useState<number>(0);
-  const [demoCounts, setDemoCounts] = useState<DemoCounts>({
-    members: 0,
-    payments: 0,
-    expenses: 0,
-    checkins: 0,
-    closeouts: 0,
-    total: 0,
-  });
+  // Hydrate instantly from localStorage cache so the shell renders on frame 1
+  const initialCachedKeyRef = useRef<string | null>(null);
+  const initialCachedStateRef = useRef<ReturnType<typeof getCachedGymState> | undefined>(undefined);
+  if (initialCachedKeyRef.current === null) {
+    initialCachedKeyRef.current = getSavedAccessKey();
+    initialCachedStateRef.current = initialCachedKeyRef.current ? getCachedGymState() : null;
+  }
+  const hasSavedKey = Boolean(initialCachedKeyRef.current);
+  const bootCache = initialCachedStateRef.current ?? null;
 
-  const [initialLoaded, setInitialLoaded] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [lastLoadedAt, setLastLoadedAt] = useState<string | null>(null);
+  // Live Cloudflare D1 state (single source of truth, hydrated from cache for instant frame-1 shell)
+  const [sportsPlans, setSportsPlans] = useState<SportPlan[]>(
+    () => bootCache?.sportsPlans ?? DEFAULT_SPORTS_PLANS
+  );
+  const [rawMembers, setRawMembers] = useState<Member[]>(() => bootCache?.members ?? []);
+  const [rawPayments, setRawPayments] = useState<Payment[]>(() => bootCache?.payments ?? []);
+  const [rawCheckins, setRawCheckins] = useState<CheckIn[]>(() => bootCache?.checkins ?? []);
+  const [rawExpenses, setRawExpenses] = useState<Expense[]>(() => bootCache?.expenses ?? []);
+  const [rawCashCloseouts, setRawCashCloseouts] = useState<CashCloseout[]>(
+    () => bootCache?.cashCloseouts ?? []
+  );
+  const [openingFloatMAD, setOpeningFloatMAD] = useState<number>(
+    () => bootCache?.openingFloatMAD ?? 0
+  );
+  const [demoCounts, setDemoCounts] = useState<DemoCounts>(
+    () =>
+      bootCache?.demoCounts ?? {
+        members: 0,
+        payments: 0,
+        expenses: 0,
+        checkins: 0,
+        closeouts: 0,
+        total: 0,
+      }
+  );
+
+  const [initialLoaded, setInitialLoaded] = useState<boolean>(() => Boolean(bootCache));
+  const [refreshing, setRefreshing] = useState<boolean>(() => hasSavedKey);
+  const [lastLoadedAt, setLastLoadedAt] = useState<string | null>(() => bootCache?.loadedAt ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Simple two-key auth (akhlij_access_key in localStorage, never locks on refresh)
-  const [authChecked, setAuthChecked] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [userRole, setUserRole] = useState<UserRole>('gerant');
+  // Simple two-key auth (instant restore from localStorage cache; verified non-blockingly in background)
+  const [authenticated, setAuthenticated] = useState<boolean>(() => hasSavedKey);
+  const [userRole, setUserRole] = useState<UserRole>(() => getCachedRole() ?? 'gerant');
   const [accessKeyInput, setAccessKeyInput] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
-  const roleResolvedRef = useRef(false);
+  const roleResolvedRef = useRef(Boolean(getCachedRole()));
   const isOwner = userRole === 'owner';
   const { accent, setAccent } = useAccentTheme(authenticated ? userRole : null);
 
@@ -199,6 +222,7 @@ export default function App() {
     } catch (err) {
       if (err instanceof D1UnauthorizedError) {
         clearAccessKey();
+        clearCachedGymState();
         setAuthenticated(false);
         setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صالح' : 'Clé d’accès invalide');
         setLoadError(null);
@@ -213,11 +237,18 @@ export default function App() {
     }
   }, [lang]);
 
-  // Verify saved akhlij_access_key once on startup (NEVER locks on page refresh when valid)
+  // Verify saved akhlij_access_key & sync D1 in parallel (non-blocking — shell is already rendered!)
   const bootedRef = useRef(false);
   useEffect(() => {
     if (bootedRef.current) return;
     bootedRef.current = true;
+    if (!getSavedAccessKey()) {
+      setRefreshing(false);
+      setInitialLoaded(true);
+      return;
+    }
+
+    void refreshFromD1();
     fetchCurrentUser()
       .then((user) => {
         setUserRole(user.role);
@@ -227,22 +258,18 @@ export default function App() {
           setActiveView('dashboard');
         }
         roleResolvedRef.current = true;
-        setAuthChecked(true);
-        void refreshFromD1();
       })
       .catch((err) => {
         if (err instanceof D1UnauthorizedError) {
+          clearAccessKey();
+          clearCachedGymState();
           setAuthenticated(false);
           setInitialLoaded(true);
-        } else {
-          const message = err instanceof Error ? err.message : 'Erreur de connexion';
-          setAuthenticated(true);
-          setLoadError(message);
-          setInitialLoaded(true);
+          setRefreshing(false);
+          setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صالح' : 'Clé d’accès invalide');
         }
-        setAuthChecked(true);
       });
-  }, [refreshFromD1]);
+  }, [refreshFromD1, lang]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,12 +280,13 @@ export default function App() {
     try {
       const user = await fetchCurrentUser(candidate);
       saveAccessKey(candidate);
+      saveCachedRole(user.role);
       setUserRole(user.role);
       setAuthenticated(true);
       setAccessKeyInput('');
       setActiveView('dashboard');
       roleResolvedRef.current = true;
-      await refreshFromD1();
+      void refreshFromD1();
     } catch (err) {
       if (err instanceof D1UnauthorizedError) {
         setLoginError(lang === 'ar' ? 'مفتاح الدخول غير صحيح' : 'Clé d’accès incorrecte');
@@ -272,6 +300,7 @@ export default function App() {
 
   const handleLogout = () => {
     clearAccessKey();
+    clearCachedGymState();
     setAuthenticated(false);
     setUserRole('gerant');
     roleResolvedRef.current = false;
@@ -509,14 +538,8 @@ export default function App() {
     [isOwner, lang, rawCheckins, refreshFromD1, t]
   );
 
-  // Wait for initial key check / live D1 fetch
-  if (!authChecked || (authenticated && !initialLoaded)) {
-    return (
-      <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center">
-        <p className="text-base font-bold text-[var(--text-muted)]">{t.common.loading}</p>
-      </div>
-    );
-  }
+  const showFirstLoadSkeleton =
+    !initialLoaded && refreshing && rawMembers.length === 0 && rawPayments.length === 0;
 
   // Branded Gym Hub login screen (ONLY shown when no key is saved or server returns 401)
   if (!authenticated) {
@@ -565,6 +588,7 @@ export default function App() {
           demoCounts={demoCounts}
           loadError={loadError}
           refreshing={refreshing}
+          initialLoading={showFirstLoadSkeleton}
           onRefresh={() => refreshFromD1()}
           isOffline={isOffline}
         />

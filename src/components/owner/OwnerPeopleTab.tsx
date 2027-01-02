@@ -23,6 +23,7 @@ import {
 import { formatInsuranceDateSlash, getInsuranceStatus } from '@/lib/insurance';
 import { formatMonthLabel, isGerantRoleLabel } from '@/lib/owner-utils';
 import { InsuranceBadge, StatusText } from '@/components/shared/StatusText';
+import { StaffSkeletonCards } from '@/components/shared/AkhlijSkeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -390,9 +391,7 @@ export const OwnerPeopleTab: React.FC<OwnerPeopleTabProps> = ({
 
           {/* Staff cards list (zero tables, zero inner scroll box) */}
           {staffLoading ? (
-            <div className="rounded-2xl border border-[var(--border-line)] bg-[var(--bg-surface)] p-6 text-center text-sm font-semibold text-[var(--text-muted)]">
-              {t.common.loading}
-            </div>
+            <StaffSkeletonCards count={3} />
           ) : staffError ? (
             <div className="rounded-2xl border border-[var(--accent-rose-border)] bg-[var(--accent-rose-soft)] p-4 text-center space-y-2">
               <p className="text-xs font-bold text-[var(--accent-rose)]">{staffError}</p>

@@ -30,11 +30,11 @@ export const AkhlijLogo: React.FC<AkhlijLogoProps> = ({
         'relative inline-flex shrink-0 items-center justify-center overflow-hidden',
         isMono
           ? 'bg-white border border-black/25 rounded-lg p-0.5'
-          : cn(
-              'bg-white/95 border border-[#D4AF37]/50 shadow-sm',
-              size >= 40 ? 'rounded-2xl' : 'rounded-xl',
-              paddingClass
-            ),
+            : cn(
+                'bg-white/95 border border-[#D4AF37]/50 shadow-sm akhlij-crest-settle',
+                size >= 40 ? 'rounded-2xl' : 'rounded-xl',
+                paddingClass
+              ),
         className
       )}
     >

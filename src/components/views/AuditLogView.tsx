@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select-native';
 import { cn } from '@/lib/utils';
+import { AuditSkeletonRows } from '@/components/shared/AkhlijSkeleton';
 
 interface AuditLogViewProps {
   lang: Language;
@@ -175,9 +176,7 @@ export const AuditLogView: React.FC<AuditLogViewProps> = ({ lang }) => {
 
       <Card className="overflow-hidden">
         {loading && logs.length === 0 ? (
-          <div className="py-14 text-center text-sm font-semibold text-[var(--text-muted)]">
-            {isAr ? 'جاري التحميل...' : 'Chargement...'}
-          </div>
+          <AuditSkeletonRows count={5} />
         ) : logs.length === 0 ? (
           <div className="py-14 text-center text-sm font-semibold text-[var(--text-muted)]">
             {isAr ? 'لا توجد عمليات مطابقة في السجل.' : 'Aucune opération correspondante.'}

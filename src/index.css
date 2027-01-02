@@ -454,11 +454,11 @@ html.light[data-accent="gold"] {
 }
 
 
-/* Branded boot splash entrance (GPU transform + opacity only) */
-@keyframes akhlij-splash-crest {
+/* Subtle 360ms crest settle on mount (never tied to network readiness) */
+@keyframes akhlij-crest-settle {
   0% {
-    opacity: 0;
-    transform: scale(0.9);
+    opacity: 0.72;
+    transform: scale(0.96);
   }
   100% {
     opacity: 1;
@@ -466,12 +466,58 @@ html.light[data-accent="gold"] {
   }
 }
 
-.animate-splash-crest {
-  animation: akhlij-splash-crest 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.akhlij-crest-settle {
+  animation: akhlij-crest-settle 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Warm off-white skeleton shimmer with subtle #12153B / #D4AF37 tint */
+@keyframes akhlij-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.akhlij-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(18, 21, 59, 0.06) 0%,
+    rgba(212, 175, 55, 0.14) 50%,
+    rgba(18, 21, 59, 0.06) 100%
+  );
+  background-size: 200% 100%;
+  animation: akhlij-shimmer 1.35s ease-in-out infinite;
+}
+
+html.dark .akhlij-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(212, 175, 55, 0.16) 50%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  background-size: 200% 100%;
+}
+
+@keyframes akhlij-bar-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.akhlij-bar-pulse {
+  animation: akhlij-bar-pulse 1.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-splash-crest {
+  .akhlij-crest-settle,
+  .akhlij-skeleton,
+  .akhlij-bar-pulse {
     animation: none;
   }
 }
